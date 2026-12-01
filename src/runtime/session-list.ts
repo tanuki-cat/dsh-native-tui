@@ -50,10 +50,14 @@ export interface StoredSession extends ListedSession {
 }
 
 /**
- * Keep only the sessions this terminal owns. Delegated subagent children and
- * root sessions created by another front door (for example the web profile)
- * share the same store, so a listing that shows every stored row mixes in
- * conversations the caller never started here.
+ * Keep only the sessions this terminal owns. Delegated subagent children, side
+ * conversations forked off another Session, and root sessions created by
+ * another front door (for example the web profile) share the same store, so a
+ * listing that shows every stored row mixes in conversations the caller never
+ * started here. `origin` alone cannot decide it — a side conversation is
+ * classified by its id like any other foreign root — so the id prefix stays the
+ * gate and `origin` only keeps delegated children out of a store that reuses
+ * this terminal's prefix.
  * @param rows - every stored session the caller may show.
  * @returns the owned rows, in their original order.
  */

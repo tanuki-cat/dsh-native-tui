@@ -29,9 +29,6 @@
     - id: cordis-host-runner
       name: '@deepseek-ai/dsh-cordis-host-runner'
 
-    - id: cordis-inspect-providers
-      name: '@deepseek-ai/dsh-tool-cordis/host'
-
     - id: agent-preset-registry
       name: '@deepseek-ai/dsh-agent-preset-registry'
       config:
@@ -39,6 +36,11 @@
 
     - id: workspace-changes
       name: '@deepseek-ai/dsh-workspace-changes'
+      # The core default dropped to 3 s, which loses the change summary for any
+      # git snapshot slower than that. Keep the original ceiling so large or
+      # cold repositories still report their changed files.
+      config:
+        timeoutMs: 30000
 
     - id: computer-use
       name: '@deepseek-ai/dsh-computer-use'
