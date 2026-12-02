@@ -63,6 +63,16 @@ interface WizardState {
   revision: number
 }
 
+/** Report when the effective route is configured by a standalone provider row. */
+function reportProviderRow(ctx: CommandContext, llm: LLM, route: string): boolean {
+  const entry = llm.listConfigurableProviders?.().find(candidate => candidate.provider === route
+    && candidate.settingsPath?.length === 0 && candidate.settingsNs !== undefined && candidate.settingsNs !== 'llm-pi-ai')
+  if (entry === undefined) return false
+  ctx.notice('warning', 'Provider route "' + route + '" is served by settings row "' + entry.settingsNs
+    + '". Choose another route name when adding a provider, or manage this route where that row is declared.')
+  return true
+}
+
 /** The `/provider` command. */
 export async function providerCommand(ctx: CommandContext, args: string): Promise<void> {
   const settings = ctx.host.get('settings') as unknown as SettingsService | undefined
@@ -134,6 +144,7 @@ export async function providerCommand(ctx: CommandContext, args: string): Promis
       ctx.notice('warning', 'No model is selected. Usage: /provider input [provider/model]')
       return
     }
+    if (reportProviderRow(ctx, llm, route)) return
     if (!isValidProviderRoute(route) || !Object.hasOwn(providerRecord, route)) {
       ctx.notice('warning', 'Provider "' + route + '" is not a configured llm-pi-ai route; adapters such as CodeBuddy manage their own input declarations.')
       return
@@ -267,6 +278,7 @@ async function fetchProviderModels(ctx: CommandContext, settings: SettingsServic
       + ' Discovery here only replays the installed catalogue and would drop xhigh/max efforts.')
     return
   }
+  if (reportProviderRow(ctx, llm, route)) return
   const latest = settings.describe({ redactSecrets: true }).find(row => row.ns === 'llm-pi-ai')
   const providers = latest?.value.providers
   const raw = providers !== null && typeof providers === 'object' && !Array.isArray(providers)
@@ -310,6 +322,7 @@ async function fetchProviderModels(ctx: CommandContext, settings: SettingsServic
   // so restating the whole object would replace secret fields with placeholders.
   const discoveredModels = Array.isArray(merged.provider.models) ? merged.provider.models : []
   try {
+    if (reportProviderRow(ctx, llm, route)) return
     await settings.mutate('llm-pi-ai', [{ op: 'set', path: ['providers', route, 'models'], value: discoveredModels }], latest.revision)
   }
   catch (error) {
@@ -336,6 +349,7 @@ async function editProvider(
   providerRecord: Record<string, unknown>,
   route: string,
 ): Promise<void> {
+  if (reportProviderRow(ctx, llm, route)) return
   if (!Object.hasOwn(providerRecord, route)) {
     ctx.notice('warning', 'No configured provider route "' + route + '".')
     return
@@ -439,6 +453,7 @@ async function addProvider(ctx: CommandContext, state: WizardState): Promise<voi
       ctx.notice('warning', 'Provider route must start with a letter and contain only lowercase letters, digits, and hyphens.')
       return
     }
+    if (reportProviderRow(ctx, llm, route)) return
     const envDefault = nativeEnv ?? defaultApiKeyEnv(route)
     const baseURL = kind === 'catalog'
       ? undefined
@@ -660,12 +675,14 @@ async function addProvider(ctx: CommandContext, state: WizardState): Promise<voi
     // writing so another profile change is not reported as a stale-refusal.
     const latest = settings.describe({ redactSecrets: true }).find(row => row.ns === 'llm-pi-ai')
     try {
+      if (reportProviderRow(ctx, llm, route)) return
       await settings.mutate('llm-pi-ai', ops, latest?.revision ?? state.revision)
     }
     catch (error) {
       ctx.notice('error', 'Could not save provider: ' + errorMessage(error))
       return
     }
+    if (reportProviderRow(ctx, llm, route)) return
     if (pendingSecret !== undefined && credentials !== undefined) {
       try {
         await credentials.set(pendingSecret.env, pendingSecret.value)
@@ -686,6 +703,7 @@ async function addProvider(ctx: CommandContext, state: WizardState): Promise<voi
         return
       }
       ctx.notice('info', 'Stored API key under credential reference ' + pendingSecret.env + '.')
+      if (reportProviderRow(ctx, llm, route)) return
     }
     ctx.notice('info', 'Saved provider route: ' + route
       + (savedInput === undefined ? '' : ' · input ' + savedInput)

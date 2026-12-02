@@ -868,17 +868,20 @@ describe('reduceTranscript', () => {
     }])
   })
 
-  it('names unusable tool-call arguments instead of the raw failure code', () => {
-    // A provider that completes a tool call with arguments the harness cannot parse fails the attempt
-    // before any tool runs, so the notice must describe that, not print the protocol code.
+  it('limits invalid tool arguments to the failed response and preserves earlier tool results in the turn', () => {
     const entries: TranscriptEntry[] = [
-      durable('turn/end', { turn: 1, reason: { kind: 'error', error: { code: 'INVALID_TOOL_ARGUMENTS', message: 'unexpected end of JSON input' } } }, 2),
+      durable('tool/call', { turn: 1, step: 1, callId: 'write-1', name: 'write', arguments: '{}' }, 1),
+      toolResult('write-1', 'File saved', 2),
+      durable('turn/end', { turn: 1, reason: { kind: 'error', error: { code: 'INVALID_TOOL_ARGUMENTS', message: 'unexpected end of JSON input' } } }, 3),
     ]
-    expect(reduceTranscript(entries, options)).toMatchObject([{
-      kind: 'notice',
-      tone: 'error',
-      text: 'The model returned invalid tool arguments; no tool ran: unexpected end of JSON input',
-    }])
+    expect(reduceTranscript(entries, options)).toMatchObject([
+      { kind: 'tool', name: 'write', pending: false, result: 'File saved' },
+      {
+        kind: 'notice',
+        tone: 'error',
+        text: 'The model returned invalid tool arguments. Tool calls from that response were skipped: unexpected end of JSON input',
+      },
+    ])
   })
 
   it('reports unusable tool-call arguments without inventing a provider message', () => {
@@ -888,7 +891,7 @@ describe('reduceTranscript', () => {
     expect(reduceTranscript(entries, options)).toMatchObject([{
       kind: 'notice',
       tone: 'error',
-      text: 'The model returned invalid tool arguments; no tool ran',
+      text: 'The model returned invalid tool arguments. Tool calls from that response were skipped',
     }])
   })
 

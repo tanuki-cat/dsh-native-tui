@@ -6,6 +6,11 @@ import { commandFixture } from './rc1-command-fixture.js'
 import { showChoice } from '../src/ui/dialogs.js'
 vi.mock('../src/ui/dialogs.js', () => ({ showChoice: vi.fn() }))
 const applied: PluginChangeResult = { changed: true, application: 'applied', stage: 'install', target: 'example' }
+const blocked: PluginChangeResult = {
+  ...applied, changed: false, application: 'failed', pendingBuilds: ['@fixture/native'],
+  error: { code: 'operation-error', diagnostic: 'Build script blocked' },
+  packageResult: { kind: 'build-blocked', exitCode: 1, output: 'ERR_PNPM_IGNORED_BUILDS', logPath: '/tmp/build.log', truncated: false },
+}
 beforeEach(() => { vi.resetAllMocks() })
 describe('plugin operation diagnostics', () => {
   it('preserves the original failure, stage, exit status, output and full log location', () => {
@@ -44,7 +49,7 @@ describe('plugin operation diagnostics', () => {
 function managerOf() {
   return { listVersions: vi.fn(async () => ({ status: 'listed', installed: '1.0.0', registry: 'https://registry.npmjs.org/', attempts: [], omitted: 0,
     versions: [{ version: '1.1.0', tags: ['latest'], prerelease: false, bundle: true }] })),
-    updateBundle: vi.fn(async () => ({ from: '1.0.0', to: '1.1.0', step: 'install', result: applied })),
+    updateBundle: vi.fn<PluginManagerService['updateBundle']>(async () => ({ from: '1.0.0', to: '1.1.0', step: 'install', result: applied })),
     cancelInstall: vi.fn(async () => ({ status: 'not-running' })),
   }
 }
@@ -87,6 +92,50 @@ describe('explicit registry bundle updates', () => {
     expect(f.text()).toContain('target failed'); expect(f.text()).toContain('restore failed')
     expect(f.notices.filter(row => row.tone === 'error')).toHaveLength(2)
   })
+
+  it('retries a blocked registry update for the same version after explicit script approval', async () => {
+    vi.mocked(showChoice).mockResolvedValueOnce('yes').mockResolvedValueOnce('yes')
+    const manager = managerOf(), f = commandFixture({ pluginManager: manager })
+    manager.updateBundle.mockResolvedValueOnce({ from: '1.0.0', to: '1.1.0', step: 'install', result: blocked, restore: applied })
+
+    await pluginsCommand(f.ctx, 'update example 1.1.0')
+
+    const registry = 'https://registry.npmjs.org/'
+    expect(manager.updateBundle).toHaveBeenNthCalledWith(1, 'example', '1.1.0', { registry, requestId: expect.any(String) })
+    expect(manager.updateBundle).toHaveBeenNthCalledWith(2, 'example', '1.1.0', {
+      registry, requestId: expect.any(String), approvedBuilds: ['@fixture/native'],
+    })
+    expect(manager.updateBundle.mock.calls[1]?.[2]?.requestId).not.toBe(manager.updateBundle.mock.calls[0]?.[2]?.requestId)
+    expect(showChoice).toHaveBeenLastCalledWith(f.ctx.tui, f.ctx.palette, 'Allow the build script for @fixture/native?',
+      expect.arrayContaining([expect.objectContaining({ value: 'no', label: 'Cancel update' })]), expect.any(String), f.ctx.signal)
+    expect(f.text()).toContain('Restore 1.0.0 · applied')
+    expect(f.text()).toContain('Update 1.0.0 → 1.1.0 · step install · applied')
+    expect(f.listenerCount()).toBe(0)
+  })
+
+  it('does not retry when the user declines the script', async () => {
+    vi.mocked(showChoice).mockResolvedValueOnce('yes').mockResolvedValueOnce('no')
+    const manager = managerOf(), f = commandFixture({ pluginManager: manager })
+    manager.updateBundle.mockResolvedValueOnce({ from: '1.0.0', to: '1.1.0', step: 'install', result: blocked, restore: applied })
+
+    await pluginsCommand(f.ctx, 'update example 1.1.0')
+
+    expect(showChoice).toHaveBeenCalledTimes(2)
+    expect(manager.updateBundle).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not offer script approval when restoring the old version failed', async () => {
+    vi.mocked(showChoice).mockResolvedValueOnce('yes')
+    const manager = managerOf(), f = commandFixture({ pluginManager: manager })
+    manager.updateBundle.mockResolvedValueOnce({ from: '1.0.0', to: '1.1.0', step: 'install', result: blocked,
+      restore: { ...applied, application: 'failed', error: { code: 'operation-error', diagnostic: 'Restore failed' } } })
+
+    await pluginsCommand(f.ctx, 'update example 1.1.0')
+
+    expect(showChoice).toHaveBeenCalledTimes(1)
+    expect(manager.updateBundle).toHaveBeenCalledTimes(1)
+    expect(f.text()).toContain('Restore failed')
+  })
 })
 describe('explicit git bundle updates', () => {
   it('passes the target version and full-commit spec after confirmation', async () => {
@@ -113,5 +162,24 @@ describe('explicit git bundle updates', () => {
     await pluginsCommand(f.ctx, 'versions example')
     expect(manager.listVersions).not.toHaveBeenCalled()
     expect(f.text()).toContain('/plugins update example <version> <git-spec>')
+  })
+
+  it('retries a Git update with its original pinned spec and separately approved scripts', async () => {
+    vi.mocked(showChoice).mockResolvedValueOnce('yes').mockResolvedValueOnce('yes').mockResolvedValueOnce('yes')
+    const manager = {
+      ...managerOf(),
+      listBundles: vi.fn(async () => [{ name: 'example', version: '1.0.0', update: 'git' }]),
+    }
+    manager.updateBundle.mockResolvedValueOnce({ from: '1.0.0', to: '1.1.0', step: 'install',
+      result: { ...blocked, pendingBuilds: ['@fixture/native', '@fixture/prepare'] }, restore: applied })
+    const spec = 'git+ssh://example/repo#0123456789abcdef0123456789abcdef01234567'
+    const f = commandFixture({ pluginManager: manager })
+
+    await pluginsCommand(f.ctx, 'update example 1.1.0 ' + spec)
+
+    expect(showChoice).toHaveBeenCalledTimes(3)
+    expect(manager.updateBundle).toHaveBeenNthCalledWith(2, 'example', '1.1.0', {
+      spec, requestId: expect.any(String), approvedBuilds: ['@fixture/native', '@fixture/prepare'],
+    })
   })
 })

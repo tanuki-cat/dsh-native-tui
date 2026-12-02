@@ -52,8 +52,11 @@ export async function selectModel(ctx: CommandContext, llm: LLM, target: string)
       ctx.notice('info', 'Reasoning efforts: ' + reasoning.efforts.map(candidate => candidate.id).join(', ') + ' — use /reasoning')
     }
     await ctx.persistSelection(next)
-    if (isCurrent()) ctx.renderStatus()
-    await warnUnlistedModel(ctx, llm, provider, model, isCurrent)
+    if (!isCurrent()) return
+    ctx.renderStatus()
+    // The advisory read must release the command so Escape can stop a turn.
+    void warnUnlistedModel(ctx, llm, provider, model, () => isCurrent()
+      && owner.current?.provider === provider && owner.current.model === model)
   }
   catch (error) {
     if (isCurrent()) ctx.notice('error', 'Unroutable model ' + provider + '/' + model + ': ' + errorMessage(error))

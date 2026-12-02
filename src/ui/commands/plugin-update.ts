@@ -1,4 +1,5 @@
 /** Explicit updates for registry- and Git-installed third-party bundles. */
+import type { UpdateBundleOptions } from '@deepseek-ai/dsh-plugin-manager'
 import { showChoice, showTextInput } from '../dialogs.js'
 import type { CommandContext } from './context.js'
 import type { PluginManagerService } from './services.js'
@@ -56,9 +57,7 @@ export async function pluginUpdateCommand(ctx: CommandContext, manager: PluginMa
       { value: 'yes', label: 'Update', description: listing.registry + (selected.deprecated === undefined ? '' : ' · deprecated: ' + selected.deprecated) },
     ], 'May reload plugins; failed installation attempts to restore the old version · Esc cancels', ctx.signal)
     if (choice !== 'yes' || ctx.signal.aborted || ctx.isCurrent?.() === false) return
-    const outcome = await withPluginProgress(ctx, manager, requestId => manager.updateBundle(name, version, { registry: listing.registry, requestId }))
-    ctx.notice(outcome.result.error === undefined ? 'info' : 'error', 'Update ' + outcome.from + ' → ' + outcome.to + ' · step ' + outcome.step + pluginChangeSuffix(outcome.result))
-    if (outcome.restore !== undefined) ctx.notice(outcome.restore.error === undefined ? 'info' : 'error', 'Restore ' + outcome.from + pluginChangeSuffix(outcome.restore))
+    await runUpdate(ctx, manager, name, version, { registry: listing.registry })
   } catch (error) { ctx.notice('error', 'Could not update bundle: ' + errorMessage(error)) }
 }
 
@@ -104,7 +103,40 @@ async function updateGitBundle(
     { value: 'yes', label: 'Update', description: spec },
   ], 'Installs the pinned commit; a failed attempt tries to restore the old version · Esc cancels', ctx.signal)
   if (choice !== 'yes' || ctx.signal.aborted || ctx.isCurrent?.() === false) return
-  const outcome = await withPluginProgress(ctx, manager, requestId => manager.updateBundle(bundle.name, version, { spec, requestId }))
-  ctx.notice(outcome.result.error === undefined ? 'info' : 'error', 'Update ' + outcome.from + ' → ' + outcome.to + ' · step ' + outcome.step + pluginChangeSuffix(outcome.result))
-  if (outcome.restore !== undefined) ctx.notice(outcome.restore.error === undefined ? 'info' : 'error', 'Restore ' + outcome.from + pluginChangeSuffix(outcome.restore))
+  await runUpdate(ctx, manager, bundle.name, version, { spec })
+}
+
+/** Retry a blocked installation after explicit approval of each pending script. */
+async function runUpdate(
+  ctx: CommandContext,
+  manager: PluginManagerService,
+  name: string,
+  version: string,
+  source: Pick<UpdateBundleOptions, 'registry' | 'spec'>,
+): Promise<void> {
+  const reviewed = new Set<string>()
+  let approvedBuilds: string[] | undefined
+  while (!ctx.signal.aborted && ctx.isCurrent?.() !== false) {
+    const outcome = await withPluginProgress(ctx, manager, requestId => manager.updateBundle(name, version, {
+      ...source, requestId, ...(approvedBuilds === undefined ? {} : { approvedBuilds }),
+    }))
+    const { result, restore } = outcome
+    ctx.notice(result.error === undefined ? 'info' : 'error', 'Update ' + outcome.from + ' → ' + outcome.to + ' · step ' + outcome.step + pluginChangeSuffix(result))
+    if (restore !== undefined) ctx.notice(restore.error === undefined ? 'info' : 'error', 'Restore ' + outcome.from + pluginChangeSuffix(restore))
+
+    if (outcome.step !== 'install' || result.application !== 'failed' || result.packageResult?.kind !== 'build-blocked'
+      || restore?.application === 'failed' || restore?.application === 'cancelled') return
+    const pending = [...new Set(result.pendingBuilds)].filter(build => !reviewed.has(build))
+    if (pending.length === 0) return
+    for (const build of pending) {
+      if (ctx.signal.aborted || ctx.isCurrent?.() === false) return
+      const choice = await showChoice(ctx.tui, ctx.palette, 'Allow the build script for ' + build + '?', [
+        { value: 'no', label: 'Cancel update' },
+        { value: 'yes', label: 'Allow script', description: 'Save permission in this profile and retry ' + name + ' ' + version },
+      ], 'Enter selects · Esc cancels', ctx.signal)
+      if (choice !== 'yes') return
+      reviewed.add(build)
+    }
+    approvedBuilds = pending
+  }
 }

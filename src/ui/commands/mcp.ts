@@ -50,12 +50,10 @@ export async function mcpCommand(ctx: CommandContext, args: string): Promise<voi
         + '  ' + statusLabel(view.status)
         + (view.authorization === undefined ? '' : ' · OAuth ' + view.authorization.phase)
     })
-    // A server declared by a `mcp-manager/server` Loader row has no settings entry, so it cannot be edited or
-    // removed from here; say where its declaration lives instead of listing every such row as unknown.
-    const rowDeclared = views.some(view => view.configured && !Object.hasOwn(servers, view.name))
+    const registered = views.some(view => view.configured && !Object.hasOwn(servers, view.name))
     ctx.notice('info', 'MCP servers:' + NL + rows.join(NL)
-      + (rowDeclared
-        ? NL + 'Rows marked "plugin row" come from a Loader row in the profile patch; edit or disable that row there.'
+      + (registered
+        ? NL + 'Manage servers marked "plugin registration" through their declaring configuration or plugin.'
         : '')
       + NL + 'Use /mcp auth <name> to authorize an OAuth server or /mcp signout <name> to remove its grant.')
     return
@@ -83,9 +81,9 @@ export async function mcpCommand(ctx: CommandContext, args: string): Promise<voi
   if (args.startsWith('remove ')) {
     const name = args.slice('remove '.length).trim()
     if (name === '' || !Object.hasOwn(servers, name)) {
-      const declaredByRow = manager !== undefined && manager.list().some(view => view.configured && view.name === name)
-      ctx.notice('warning', declaredByRow
-        ? 'MCP server "' + name + '" is declared by a Loader row; remove or disable that row in the profile patch instead.'
+      const registered = manager !== undefined && manager.list().some(view => view.configured && view.name === name)
+      ctx.notice('warning', registered
+        ? 'MCP server "' + name + '" is registered by a plugin. Remove or disable its declaring configuration or plugin.'
         : 'No configured MCP server "' + name + '".')
       return
     }
@@ -434,10 +432,9 @@ async function waitForStatus(
 /** Transport shown in the server list, or where the server is declared when settings do not hold it. */
 function describeTransport(raw: Record<string, unknown> | undefined, configured: boolean): string {
   if (typeof raw?.transport === 'string') return raw.transport
-  // A settings entry without a usable transport is a configuration defect; a configured server with no
-  // settings entry was registered by a plugin row for its own lifetime.
+  // Both server rows and connector plugins register servers outside settings.
   if (raw !== undefined) return 'unknown'
-  return configured ? 'plugin row' : '(not configured)'
+  return configured ? 'plugin registration' : '(not configured)'
 }
 
 /** Transport target shown in the server list. */
