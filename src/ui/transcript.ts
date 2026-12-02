@@ -282,6 +282,9 @@ function attemptContent(stream: readonly AssistantStreamRecord[] | undefined): r
 /** Failure code the provider reports when it refuses a model response. */
 const CONTENT_REFUSED = 'CONTENT_REFUSED'
 
+/** Failure code a routed provider reports when completed tool-call arguments are unusable. */
+const INVALID_TOOL_ARGUMENTS = 'INVALID_TOOL_ARGUMENTS'
+
 /**
  * Failure code a settled attempt's finish reports, when that attempt failed.
  * @param stream - compact records from a durable `assistant/attempt`.
@@ -301,7 +304,9 @@ function attemptFailureCode(stream: readonly AssistantStreamRecord[] | undefined
  *
  * A provider refusal is a policy decision, not a terminal failure, and its
  * message already states the reason; leading with the raw error code would read
- * as a crash instead of an answer the provider declined to give.
+ * as a crash instead of an answer the provider declined to give. Unusable
+ * tool-call arguments are the same kind of transport detail: the attempt failed
+ * before any tool ran, so the notice names what happened instead of the code.
  * @param error - code and message recorded on the turn's end reason.
  * @returns one transcript notice line.
  */
@@ -310,6 +315,10 @@ function turnFailureText(error: { readonly code: string; readonly message: strin
     return error.message === ''
       ? 'The provider refused this request.'
       : 'The provider refused this request: ' + error.message
+  }
+  if (error.code === INVALID_TOOL_ARGUMENTS) {
+    const detail = error.message === '' ? '' : ': ' + error.message
+    return 'The model returned invalid tool arguments; no tool ran' + detail
   }
   return 'Turn failed: ' + error.code + ': ' + error.message
 }

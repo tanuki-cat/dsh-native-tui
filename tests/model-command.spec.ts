@@ -245,6 +245,45 @@ describe('/model live catalogs', () => {
   })
 })
 
+describe('/model catalog membership', () => {
+  const llmWith = (overrides: Record<string, unknown>) => ({
+    resolveModelInfo: async () => ({ context: { contextWindow: 1000 }, defaultMaxTokens: 100 }),
+    ...overrides,
+  })
+  const noticeText = (h: ReturnType<typeof harness>): string => h.notices.map(notice => notice.text).join('\n')
+
+  it('warns when the provider does not list the selected model', async () => {
+    const h = harness(llmWith({ isModelInCatalog: async () => false }))
+    await h.run('p/m')
+    const text = noticeText(h)
+    expect(text).toContain('Model selected: p/m')
+    expect(text).toContain('is not listed in the p catalog')
+  })
+
+  it('stays quiet when the provider lists the model', async () => {
+    const h = harness(llmWith({ isModelInCatalog: async () => true }))
+    await h.run('p/m')
+    expect(noticeText(h)).not.toContain('is not listed')
+  })
+
+  it('keeps the selection when the catalog read fails', async () => {
+    const h = harness(llmWith({ isModelInCatalog: async () => { throw new Error('catalog down') } }))
+    await h.run('p/m')
+    const text = noticeText(h)
+    expect(text).toContain('Model selected: p/m')
+    expect(text).not.toContain('is not listed')
+    expect(h.notices.some(notice => notice.tone === 'error')).toBe(false)
+  })
+
+  it('skips the check on a Host that predates it', async () => {
+    const h = harness(llmWith({}))
+    await h.run('p/m')
+    const text = noticeText(h)
+    expect(text).toContain('Model selected: p/m')
+    expect(text).not.toContain('is not listed')
+  })
+})
+
 describe('/model picker', () => {
   it('shows loading immediately and lists every route concurrently in provider order', async () => {
     const routes = ['local-a', 'remote-b', 'local-c']

@@ -67,6 +67,13 @@ describe('ownStoredSessions', () => {
     expect(ownStoredSessions(rows)).toEqual([])
   })
 
+  it('keeps a side conversation this terminal forked, whatever its origin', () => {
+    // A side conversation is a root of this terminal: only the id prefix proves it, because
+    // `origin` classifies it as `side` rather than `subagent`.
+    const rows = [stored('native-tui-side', { origin: 'side' }), stored('b4a1-side', { origin: 'side' })]
+    expect(ownStoredSessions(rows).map(row => row.id)).toEqual(['native-tui-side'])
+  })
+
   it('preserves the stored order rather than re-sorting', () => {
     const rows = [stored('native-tui-b'), stored('native-tui-a')]
     expect(ownStoredSessions(rows).map(row => row.id)).toEqual(['native-tui-b', 'native-tui-a'])

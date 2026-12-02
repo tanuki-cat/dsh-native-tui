@@ -45,13 +45,18 @@ export async function mcpCommand(ctx: CommandContext, args: string): Promise<voi
     }
     const rows = views.map(view => {
       const raw = Object.hasOwn(servers, view.name) ? servers[view.name] : undefined
-      const transport = typeof raw?.transport === 'string' ? raw.transport : view.configured ? 'unknown' : '(not configured)'
       const target = describeTarget(raw)
-      return view.name + '  ' + transport + (target === '' ? '' : '  ' + target)
+      return view.name + '  ' + describeTransport(raw, view.configured) + (target === '' ? '' : '  ' + target)
         + '  ' + statusLabel(view.status)
         + (view.authorization === undefined ? '' : ' · OAuth ' + view.authorization.phase)
     })
+    // A server declared by a `mcp-manager/server` Loader row has no settings entry, so it cannot be edited or
+    // removed from here; say where its declaration lives instead of listing every such row as unknown.
+    const rowDeclared = views.some(view => view.configured && !Object.hasOwn(servers, view.name))
     ctx.notice('info', 'MCP servers:' + NL + rows.join(NL)
+      + (rowDeclared
+        ? NL + 'Rows marked "plugin row" come from a Loader row in the profile patch; edit or disable that row there.'
+        : '')
       + NL + 'Use /mcp auth <name> to authorize an OAuth server or /mcp signout <name> to remove its grant.')
     return
   }
@@ -78,7 +83,10 @@ export async function mcpCommand(ctx: CommandContext, args: string): Promise<voi
   if (args.startsWith('remove ')) {
     const name = args.slice('remove '.length).trim()
     if (name === '' || !Object.hasOwn(servers, name)) {
-      ctx.notice('warning', 'No configured MCP server "' + name + '".')
+      const declaredByRow = manager !== undefined && manager.list().some(view => view.configured && view.name === name)
+      ctx.notice('warning', declaredByRow
+        ? 'MCP server "' + name + '" is declared by a Loader row; remove or disable that row in the profile patch instead.'
+        : 'No configured MCP server "' + name + '".')
       return
     }
     const confirmed = await showChoice(ctx.tui, ctx.palette, 'Remove MCP server ' + name + '?', [
@@ -421,6 +429,15 @@ async function waitForStatus(
     await waitForRetry(250, signal)
   }
   return manager.list().find(view => view.name === name)?.status
+}
+
+/** Transport shown in the server list, or where the server is declared when settings do not hold it. */
+function describeTransport(raw: Record<string, unknown> | undefined, configured: boolean): string {
+  if (typeof raw?.transport === 'string') return raw.transport
+  // A settings entry without a usable transport is a configuration defect; a configured server with no
+  // settings entry was registered by a plugin row for its own lifetime.
+  if (raw !== undefined) return 'unknown'
+  return configured ? 'plugin row' : '(not configured)'
 }
 
 /** Transport target shown in the server list. */

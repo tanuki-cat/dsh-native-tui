@@ -9,6 +9,7 @@ Session、模型、工具、审批、压缩、MCP、插件都由 Host 提供，�
 > rc.1 适配范围与验收：[版本评估和实施记录](docs/design-task-upgrade-dsh-0-2-2-rc-1.md)
 > rc.2 适配与能力同步：[升级方案](docs/design-task-upgrade-dsh-0-2-2-rc-2.md)
 > 0.2.3-alpha.2 升级与验收：[实施方案](docs/design-task-upgrade-dsh-0-2-3-alpha-2.md)
+> 0.2.3-alpha.3 升级与移植：[实施方案](docs/design-task-upgrade-dsh-0-2-3-alpha-3.md)
 
 ## 快速开始
 
@@ -16,7 +17,7 @@ Session、模型、工具、审批、压缩、MCP、插件都由 Host 提供，�
 
 - Node `^24.22.3 || >=26.13.1`
 - pnpm（仓库使用 `pnpm-lock.yaml`，不要用 npm / yarn）
-- `dsh` 0.2.3-alpha.2
+- `dsh` 0.2.3-alpha.3
 
 ### 安装
 
@@ -425,7 +426,7 @@ dsh --profile tui
 
 Schedule 新存储格式不支持旧程序直接打开。正式升级前备份 DSH 数据；降级需恢复升级前备份。
 
-本 bundle 显式启用先读后写和外部修改检查，不随 rc.1 的核心默认值改变。profile 的后续 patch 仍可覆盖。多文件补丁默认关闭，可在启动前设 `DSH_NATIVE_TUI_APPLY_PATCH=1` 为各 preset 启用核心 `apply_patch`；它仍受观察策略与文件沙箱约束。停止或部分失败时，卡片保留已完成 diff 和原始诊断，不承诺回滚。
+本 bundle 显式启用先读后写和外部修改检查，不随 rc.1 的核心默认值改变。profile 的后续 patch 仍可覆盖。多文件补丁（`apply_patch`）自核心 0.2.3-alpha.3 起默认跟随 `edit`，standard / ptc / cordis 因此默认提供它；启动前设 `DSH_NATIVE_TUI_APPLY_PATCH=0` 可关闭。minimal 预设显式设 `edit: false`，跟随该值而不提供 `apply_patch`，也无法用环境变量打开。它仍受观察策略与文件沙箱约束。停止或部分失败时，卡片保留已完成 diff 和原始诊断，不承诺回滚。
 
 插件安装显示本次操作的日志、失败阶段、原始诊断和完整日志路径；更新后是否即时生效、是否需要 /reload，以及旧版本恢复结果，都以 Host 返回为准。
 
@@ -599,7 +600,7 @@ node scripts/bench-stream-paint.mjs --legacy-box
 ~~~sh
 pnpm build
 pnpm pack --pack-destination .tmp
-DSH_HOME=/tmp/dsh-native-tui-approval-home dsh plugin --profile tui add .tmp/dsh-native-tui-0.2.3-alpha.2.tgz
+DSH_HOME=/tmp/dsh-native-tui-approval-home dsh plugin --profile tui add .tmp/dsh-native-tui-0.2.3-alpha.3.tgz
 DSH_HOME=/tmp/dsh-native-tui-approval-home node scripts/fake-tty-approval.mjs
 ~~~
 
@@ -688,13 +689,16 @@ npm 路径预留在 `publish-npm` job，默认跳过：需要仓库变量 `NPM_P
 
 ## 兼容性
 
-- DSH 依赖统一为 `0.2.3-alpha.2`，Cordis 为 `4.2.0-alpha.1`。升级前备份 rc.5 的 profile 与会话数据，回退时使用 rc.5 数据副本。旧核心无法读取含 `workspace-root/change` 的会话日志。
+- DSH 依赖统一为 `0.2.3-alpha.3`，Cordis 为 `4.2.0-alpha.2`，Schemastery 为 `3.20.0-alpha.2`。升级前备份旧版本的 profile 与会话数据，回退时使用该数据副本：alpha.3 写入的 SQLite store（事件行化）与带 `origin: side` 的会话头部无法被 alpha.2 读取。旧核心无法读取含 `workspace-root/change` 的会话日志。
 - 自定义 profile 应移除 `tool-working-directory` 和已删除的 Python PTC 条目，并为使用 DeepSeek 官方模型或搜索的组合提供 `deepseekAuth`。Node PTC 默认使用 scoped REPL，通过 `inspect()` 回传模型需要的工具结果。
 - DeepSeek 自定义模型的 `imageMaxBytes` 改为 `imageTargetBytes`。pi 路由使用 `requestImageMaxBytes` 限制单图，同时受 `maxRequestImageBytes` 和 `requestImageBudgetCount` 分摊约束。
 - rc.5 起基础组合不再固定网页搜索提供方：`deepseek-official` / `deepseek-account` 路由上的 `web_search` 使用 Messages 搜索（不按次收费、按模型 token 计费，并向会话日志追加 `web/deepseek-search-llm-request`），其他路由与没有模型请求的调用仍用 DeepSeek Search API。若把 DeepSeek 路由的 `baseURL` 指向网关，需在 profile 的 `@deepseek-ai/dsh-web` 行固定 `searchProvider: deepseek-search-api`，否则搜索会把凭据发往官方端点。
 - 三套 preset 显式设置 `tool-subagent-control.interrupt: false`，模型不再获得 `interrupt_agent`；需要在 profile patch 中覆盖该行以恢复。
 - 从 rc.1 升级时，若 profile 的 `cordis.patch.yml` 含 `- id: mcp-manager` / `name: dsh-native-tui/mcp-manager` 覆盖，需改为 `name: '@deepseek-ai/dsh-mcp-manager'` 并保留原 `servers` 配置；否则 rc.2 会跳过该行（`name mismatch`），其中的 MCP 服务不会加载。`serverName` 是多余字段，可以保留。
-- Preset patch 从 `@deepseek-ai/dsh-web-app` 的 standard/ptc/minimal/cordis 复制而来：standard/ptc/minimal 需要 `subagent-model-selection-settings` Host 行，cordis 需要 cordis host-runner 与 `tool-cordis/host`。
+- Preset patch 从 `@deepseek-ai/dsh-web-app` 的 standard/ptc/minimal/cordis 复制而来：standard/ptc/minimal 需要 `subagent-model-selection-settings` Host 行，cordis 需要 cordis host-runner。
+- 0.2.3-alpha.3 把工具执行器改为根注册表：PTC 预设的行是 `id: tool-registry-ptc` / `name: '@deepseek-ai/dsh-tool-registry-ptc'`（原 `tool-executor-ptc`）。`@deepseek-ai/dsh-tool-cordis/host` 入口已移除，Host 检查提供方由 `@deepseek-ai/dsh-cordis-host-runner` 直接注册，因此本 bundle 不再挂 `cordis-inspect-providers` 行。自定义 profile 若仍引用旧包名或旧子路径，会在加载阶段失败。
+- 本 bundle 在 `workspace-changes` 行把 `timeoutMs` 钉在 30000：核心 0.2.3-alpha.3 的默认值降为 3000，单条 git 快照命令超过 3 秒的轮次不再记录改动，`/changes`、`/diff` 与改动卡片会一起消失。大型或冷缓存仓库若接受该代价，可在 profile patch 中删掉这个 `config`。
+- 通过 `@deepseek-ai/dsh-mcp-manager/server` 行声明的 MCP 服务没有 settings 条目，`/mcp list` 标为 `plugin row`，`/mcp remove` 会提示改用 profile patch 删除该行。子代理默认模型保存在 `subagent-model-selection-settings`，可用 `/settings host` 编辑。
 - `@file` 补全依赖 `@deepseek-ai/dsh-file-reference-local`。
 - pi-tui 1.5.2，Node `^24.22.3 || >=26.13.1`。
 

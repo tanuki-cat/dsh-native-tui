@@ -17,7 +17,7 @@
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
             config:
-              applyPatch: !!js process.env.DSH_NATIVE_TUI_APPLY_PATCH === '1'
+              # `apply_patch` follows `edit` (false here), so this preset stays read-only.
               read: false
               readImage: true
               write: false

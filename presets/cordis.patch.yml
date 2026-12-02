@@ -30,7 +30,8 @@
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
             config:
-              applyPatch: !!js process.env.DSH_NATIVE_TUI_APPLY_PATCH === '1'
+              # Core defaults `apply_patch` to `edit`; stay on unless explicitly disabled.
+              applyPatch: !!js process.env.DSH_NATIVE_TUI_APPLY_PATCH !== '0'
           - id: tool-fs-search
             name: '@deepseek-ai/dsh-tool-fs-search'
             config:

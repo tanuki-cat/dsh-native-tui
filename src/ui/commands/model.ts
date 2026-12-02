@@ -53,10 +53,44 @@ export async function selectModel(ctx: CommandContext, llm: LLM, target: string)
     }
     await ctx.persistSelection(next)
     if (isCurrent()) ctx.renderStatus()
+    await warnUnlistedModel(ctx, llm, provider, model, isCurrent)
   }
   catch (error) {
     if (isCurrent()) ctx.notice('error', 'Unroutable model ' + provider + '/' + model + ': ' + errorMessage(error))
   }
+}
+
+/**
+ * Warn when the selected route does not advertise the model in its catalog.
+ *
+ * The catalog is advisory — a provider routes whatever id it is given — so an
+ * unlisted model is usually a typo, not a failure. Report it next to the
+ * selection and keep the selection, so the warning never blocks a route the
+ * user deliberately typed. A catalog failure describes the provider instead, and
+ * `/provider models` reports it.
+ * @param ctx - command context.
+ * @param llm - the Host catalogue.
+ * @param provider - selected route.
+ * @param model - selected model id.
+ * @param isCurrent - whether this selection still owns the session.
+ */
+async function warnUnlistedModel(
+  ctx: CommandContext,
+  llm: LLM,
+  provider: string,
+  model: string,
+  isCurrent: () => boolean,
+): Promise<void> {
+  if (typeof llm.isModelInCatalog !== 'function') return
+  let listed: boolean
+  try {
+    listed = await llm.isModelInCatalog(provider, model)
+  }
+  catch {
+    return
+  }
+  if (listed || !isCurrent()) return
+  ctx.notice('warning', 'Model ' + model + ' is not listed in the ' + provider + ' catalog; it will be requested as typed. Use /provider models to check the id.')
 }
 
 /** The `/model` command. */

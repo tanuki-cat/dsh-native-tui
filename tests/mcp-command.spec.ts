@@ -86,6 +86,52 @@ describe('/mcp list output', () => {
     expect(text).toContain('connected · 2 tools')
     expect(text).not.toContain('\u001B')
   })
+
+  it('marks a server declared by a Loader row instead of reporting it as unknown', async () => {
+    const { settings } = settingsOf({}, [1])
+    const ctx = contextOf({
+      settings,
+      mcpManager: { list: () => [{ name: 'docs', configured: true, status: { state: 'connected', toolCount: 3 } }] },
+    })
+    await mcpCommand(ctx, 'list')
+    const text = ctx.notices.map(notice => notice.text).join('\n')
+    expect(text).toContain('docs  plugin row  connected · 3 tools')
+    expect(text).toContain('Rows marked "plugin row" come from a Loader row')
+    expect(text).not.toContain('unknown')
+  })
+
+  it('keeps reporting a settings entry with no usable transport as unknown', async () => {
+    const { settings } = settingsOf({ demo: {} }, [1])
+    const ctx = contextOf({
+      settings,
+      mcpManager: { list: () => [{ name: 'demo', configured: true, status: { state: 'closed' } }] },
+    })
+    await mcpCommand(ctx, 'list')
+    const text = ctx.notices.map(notice => notice.text).join('\n')
+    expect(text).toContain('demo  unknown')
+    expect(text).not.toContain('plugin row')
+  })
+})
+
+describe('/mcp remove', () => {
+  it('explains that a row-declared server is removed through its Loader row', async () => {
+    const { settings, writes } = settingsOf({}, [1])
+    const ctx = contextOf({
+      settings,
+      mcpManager: { list: () => [{ name: 'docs', configured: true, status: { state: 'connected' } }] },
+    })
+    await mcpCommand(ctx, 'remove docs')
+    expect(ctx.notices.at(-1)?.text).toContain('declared by a Loader row')
+    expect(writes).toHaveLength(0)
+  })
+
+  it('keeps the plain warning for a name the manager does not know', async () => {
+    const { settings, writes } = settingsOf({}, [1])
+    const ctx = contextOf({ settings, mcpManager: { list: () => [] } })
+    await mcpCommand(ctx, 'remove ghost')
+    expect(ctx.notices.at(-1)?.text).toContain('No configured MCP server "ghost"')
+    expect(writes).toHaveLength(0)
+  })
 })
 
 describe('/mcp auth timeout', () => {

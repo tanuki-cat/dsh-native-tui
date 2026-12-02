@@ -28,6 +28,11 @@ export interface LLM {
     readonly declared?: boolean
   }[]
   listModels(provider: string): Promise<readonly Pick<LlmModelInfo, 'id' | 'name' | 'description' | 'badge'>[]>
+  /**
+   * Whether the provider advertises the model in its current catalog. Absent on
+   * Hosts that predate it; a provider that is not registered reports false.
+   */
+  isModelInCatalog?(provider: string, model: string): Promise<boolean>
   discoverModels(settingsNs: string, request: {
     readonly provider?: string
     readonly baseURL?: string
