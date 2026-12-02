@@ -330,6 +330,8 @@ Plan 保留工具目录，用策略和最终 guard 限制受控调用；`exit_pl
 
 `apiKeyEnv` 保存的是 credential reference（环境变量名或 DSH credential 名称），不是 key 明文。env 模式下若变量未设置会拒绝保存；store 模式直接写 credential store。
 
+如果同名路由由独立的 `@deepseek-ai/dsh-llm-pi-ai/provider` 条目提供，向导会提示该条目的名称。新增网关需选择其他路由名，已有路由在声明该条目的配置中管理。
+
 已有旧 provider 不会被自动改写。重新 `/provider add` 同一 route 时，选择 **Add/replace this model, keep other models** 会重新导入并保留已有模型。也可以手动补：
 
 ~~~yaml
@@ -429,6 +431,8 @@ Schedule 新存储格式不支持旧程序直接打开。正式升级前备份 D
 本 bundle 显式启用先读后写和外部修改检查，不随 rc.1 的核心默认值改变。profile 的后续 patch 仍可覆盖。多文件补丁（`apply_patch`）自核心 0.2.3-alpha.3 起默认跟随 `edit`，standard / ptc / cordis 因此默认提供它；启动前设 `DSH_NATIVE_TUI_APPLY_PATCH=0` 可关闭。minimal 预设显式设 `edit: false`，跟随该值而不提供 `apply_patch`，也无法用环境变量打开。它仍受观察策略与文件沙箱约束。停止或部分失败时，卡片保留已完成 diff 和原始诊断，不承诺回滚。
 
 插件安装显示本次操作的日志、失败阶段、原始诊断和完整日志路径；更新后是否即时生效、是否需要 /reload，以及旧版本恢复结果，都以 Host 返回为准。
+
+如果 `/plugins update` 遇到被拦截的构建脚本，且原版本仍可用，TUI 会逐项询问是否允许这些脚本。全部确认后，Host 会把批准写入当前 profile 并重试同一版本。
 
 ## CodeBuddy / WorkBuddy
 
@@ -698,7 +702,7 @@ npm 路径预留在 `publish-npm` job，默认跳过：需要仓库变量 `NPM_P
 - Preset patch 从 `@deepseek-ai/dsh-web-app` 的 standard/ptc/minimal/cordis 复制而来：standard/ptc/minimal 需要 `subagent-model-selection-settings` Host 行，cordis 需要 cordis host-runner。
 - 0.2.3-alpha.3 把工具执行器改为根注册表：PTC 预设的行是 `id: tool-registry-ptc` / `name: '@deepseek-ai/dsh-tool-registry-ptc'`（原 `tool-executor-ptc`）。`@deepseek-ai/dsh-tool-cordis/host` 入口已移除，Host 检查提供方由 `@deepseek-ai/dsh-cordis-host-runner` 直接注册，因此本 bundle 不再挂 `cordis-inspect-providers` 行。自定义 profile 若仍引用旧包名或旧子路径，会在加载阶段失败。
 - 本 bundle 在 `workspace-changes` 行把 `timeoutMs` 钉在 30000：核心 0.2.3-alpha.3 的默认值降为 3000，单条 git 快照命令超过 3 秒的轮次不再记录改动，`/changes`、`/diff` 与改动卡片会一起消失。大型或冷缓存仓库若接受该代价，可在 profile patch 中删掉这个 `config`。
-- 通过 `@deepseek-ai/dsh-mcp-manager/server` 行声明的 MCP 服务没有 settings 条目，`/mcp list` 标为 `plugin row`，`/mcp remove` 会提示改用 profile patch 删除该行。子代理默认模型保存在 `subagent-model-selection-settings`，可用 `/settings host` 编辑。
+- 来自独立服务器条目或连接器插件的 MCP 服务在 `/mcp list` 中标为 `plugin registration`。`/mcp remove` 会提示从声明该服务的配置或插件管理。子代理默认模型保存在 `subagent-model-selection-settings`，可用 `/settings host` 编辑。
 - `@file` 补全依赖 `@deepseek-ai/dsh-file-reference-local`。
 - pi-tui 1.5.2，Node `^24.22.3 || >=26.13.1`。
 

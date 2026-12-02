@@ -93,11 +93,11 @@
 
 ### 步骤 4 · 语义对齐修复
 
-- **失败码文案**：`src/ui/transcript.ts:307-313` 的 `turnFailureText` 已有 `CONTENT_REFUSED` 特判，同法补一条 `INVALID_TOOL_ARGUMENTS`：模型返回的工具参数不是合法 JSON 或不是对象时，核心会在工具执行前失败并重试新采样，终端应显示"模型返回了无效工具参数，已重试"而不是裸错误码。
+- **失败码文案**：`turnFailureText` 遇到 `INVALID_TOOL_ARGUMENTS` 时说明本次模型响应的工具调用已跳过。此前步骤在同一轮完成的工具调用仍有记录和实际结果。
 - **会话 origin**：`src/runtime/session-list.ts:47-61` 的 `StoredSession.origin` 仍是 `string`，`ownStoredSessions` 只过滤 `subagent`。alpha.3 新增 `side` 后该过滤语义仍成立（侧边会话 id 不带 `native-tui-` 前缀），需要更新注释说明 `side` 也是"不属于本终端"的一类，避免下次误判。
 - **plan 模式与弱沙箱请求**：核心现在把"等于或弱于当前模式"的 `sandbox_permissions` 当 no-op 接受，本仓库 `src/interaction-modes.ts:136-140` 只在严格更宽时放行，`planDenial`（`:306`）对任何 `sandbox_permissions` 直接拒绝。前者保持更严可接受但需在注释里写明这是有意的；后者不变（plan 模式本就不允许提权）。
-- **MCP 行声明展示**：`src/ui/commands/mcp.ts:35-50` 只用 settings 字典里的 `transport` 装饰 `/mcp list`，通过 `@deepseek-ai/dsh-mcp-manager/server` 行注册的服务会显示 `unknown` 或 `(not configured)`。改为"字典优先，否则由 `view.configured` 标注为行声明"。
-- **`/model` 预校验（可选）**：`packages/llm/llm/src/index.ts:733-744` 新增 `isModelInCatalog(provider, model)`，可在 `src/ui/commands/model.ts:24-49` 的 `selectModel` 里先判断目录成员，把错误提前到选型时。当前 `resolveModelInfo`（`model.ts:41`）报错已够用，此项可延后。
+- **MCP 注册来源**：`/mcp list` 将已配置且没有 settings 字典项的服务标记为 `plugin registration`。列表和移除提示适用于独立服务器条目及直接注册服务的连接器插件。
+- **模型目录提示**：保存选型后异步调用 `isModelInCatalog`。选型命令完成即可用 Esc 取消轮次，结果只对当前会话的当前选型显示。
 
 ### 步骤 5 · 升级验证
 
@@ -105,14 +105,14 @@
 2. `node scripts/registry-install-smoke.mjs`（纯 registry 安装的 CLI 版本与 Loader 导出检查）。
 3. `pnpm pack --pack-destination .tmp`，用 `scripts/upgrade-core-e2e.mjs` 在独立 `DSH_HOME` 安装实际 `.tgz`，覆盖 standard、ptc、minimal、cordis 四套预设的新建、模型路由、工具往返、reload、同版本恢复与正常退出。`upgrade-core-e2e.mjs` 与 `rc1-capabilities-e2e.mjs` 的版本断言默认读仓库 `package.json`，无需改动；可设 `DSH_EXPECTED_CORE=0.2.3-alpha.3` 显式断言。
 4. 针对本次变更点补跑 fake-TTY 探针：`fake-tty-approval.mjs`（审批与沙箱）、`fake-tty-changes.mjs`（改动卡片与 `timeoutMs`）、`fake-tty-interaction-modes.mjs`（manual / accept-edits / plan）、`fake-tty-tool-details.mjs` 与 `fake-tty-edit-group.mjs`（`apply_patch` 展示）。
-5. `/plugins update` 回归：用本地 tgz 走一次 `updateBundle`，确认审批先落盘再删旧版本、构建脚本被阻塞时仍能更新、失败时能装回原版本。
+5. `/plugins update` 回归：构建 TUI 后，用 `DSH_CLI_ENTRY=/absolute/path/to/dsh/lib/bin.js node scripts/fake-tty-plugin-update.mjs` 在隔离 profile 和本地 registry 上执行。先验证构建脚本受阻后恢复旧版本，再在 TUI 中批准脚本，检查 profile 保存许可且目标版本成功构建。更新入口支持 registry 安装与固定 Git commit。
 
 ### 步骤 6 · 可移植功能（按性价比排序）
 
-1. **`/mcp` 行声明展示**（已完成）：`src/ui/commands/mcp.ts` 新增 `describeTransport`，没有 settings 条目的已配置服务显示为 `plugin row` 并在列表尾部给出说明；`/mcp remove` 对这类服务改提示从 profile patch 删行。
-2. **失败码文案**（已完成）：`src/ui/transcript.ts` 的 `turnFailureText` 识别 `INVALID_TOOL_ARGUMENTS`，输出“模型返回了无效工具参数；没有工具执行”。
+1. **`/mcp` 注册来源**：没有 settings 条目的已配置服务显示为 `plugin registration`。独立服务器条目和连接器插件都通过注册产生这类服务，列表与移除提示引导用户找到声明它的配置或插件。
+2. **失败码文案**：`INVALID_TOOL_ARGUMENTS` 提示本次模型响应中的工具调用已跳过。同一轮前序步骤的执行结果仍有效。
 3. **Subagent 默认模型入口**（无需代码）：`ctx.settings` 会投影 volatile Config 字段（核心 `docs/capability-seams.zh.md:803`），`defaultModel` 已能在 `/settings host` 编辑，不再新增命令。
-4. **`/model` 目录提示**（已完成，改为非阻塞）：`selectModel` 成功后在 `isModelInCatalog` 报告目录外时给一条 warning，从不阻止用户指定的路由；Host 不提供该方法或目录读取失败时静默跳过。
+4. **`/model` 目录提示**：选型保存后异步检查目录，查询期间仍可用 Esc 取消轮次。只对当前会话当前选型显示目录提示。`/provider add` 在向导开始和保存前检查独立条目占用的路由名。
 5. **插件引用 `@plugin`**：alpha.3 导出 `parsePluginMentions`、`formatPluginMention`、`installPluginReference`、`renderPluginReferenceContext` 等 14 个符号，并新增 `plugin-reference` 消息 source。复用 `src/ui/autocomplete.ts:224` 的 `@` 管线再加一路候选即可，需要自建 `PluginReferenceReader`（`listBundles` / `readInventory` / `bundleDir` / `profile`）。工作量中等，收益是让模型理解被引用的插件包。
 6. **侧边会话 `/side`**：`SessionOrigin` 新增 `side`，`session-controller` 的 fork 已支持 `origin: 'side'` 与 `parentSession` 记录。本仓库目前没有任何 fork 命令，需自行实现分叉、头部继承与列表区分。能力最大、成本也最大，建议单独立项，不进升级 PR。
 
@@ -174,7 +174,11 @@
 | `--dump-config` | 合成配置中 `workspace-changes.timeoutMs: 30000`；`tool-registry-native` / `tool-registry-ptc` 行存在，无 `tool-executor-*`；无 `cordis-inspect-providers` 与 `tool-cordis/host`；`applyPatch` 表达式只出现在三套预设，minimal 已无该键。 |
 | `fake-tty-changes.mjs` | 探针在新 `DSH_HOME` 上运行、正常退出，但该 home 没有含改动摘要的会话，输出为 `No workspace-change summary recorded for this session yet.`。30000 超时改由上面的 `--dump-config` 断言，改动卡片本身待有历史会话的 profile 复测。 |
 
-尚未覆盖：真实模型下的 `/changes` 卡片、`/plugins update` 的本地升级往返、真实 MCP Streamable HTTP 会话失效重连、alpha.2 会话副本的跨版本恢复（本轮未建基线副本）。
+2026-12-02 在 alpha.3 Host 复测。同名 provider 在向导选择路由时被拒绝，已部署路由仍可调用。模型目录查询挂起时 Esc 能取消当前轮次。先写文件、下一步参数无效的轮次仍显示已写入结果。独立 MCP 条目和直接注册的连接器显示相同的注册来源提示。
+
+`fake-tty-plugin-update.mjs` 通过。首次更新被拦截并恢复 1.0.0，确认后 `allowBuilds` 保存为 `true`，1.1.0 安装成功并生成构建文件。审查时创建的 alpha.2 普通会话副本也在 alpha.3 打包产物中通过恢复、继续对话和导出原附件的检查。
+
+尚未覆盖：真实模型下的 `/changes` 卡片、MCP Streamable HTTP 会话失效重连。
 
 ## 参考
 

@@ -1,6 +1,8 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
+import { CommandDispatchTracker } from '../src/ui/command-dispatch.js'
 import type { CommandContext } from '../src/ui/commands/context.js'
 import { modelCommand } from '../src/ui/commands/model.js'
+import { globalShortcut } from '../src/ui/keymap.js'
 import { createPalette } from '../src/ui/theme.js'
 import { createTerminalTheme } from '../src/ui/terminal-theme.js'
 
@@ -258,6 +260,38 @@ describe('/model catalog membership', () => {
     const text = noticeText(h)
     expect(text).toContain('Model selected: p/m')
     expect(text).toContain('is not listed in the p catalog')
+  })
+
+  it('releases Escape to cancel the turn while the advisory catalog read is pending', async () => {
+    const catalog = deferred<boolean>()
+    const h = harness(llmWith({ isModelInCatalog: () => catalog.promise }))
+    const tracker = new CommandDispatchTracker(h.controller.signal)
+    const dispatch = tracker.begin()
+    Object.assign(h.ctx, { signal: dispatch.signal })
+    const selection = h.run('p/m').finally(dispatch.release)
+    try {
+      await flushUpdates()
+      expect(h.ctx.modelSelection.current).toEqual({ provider: 'p', model: 'm' })
+      expect(globalShortcut('\x1b', { running: true, editorFocused: true, editorHasText: false, commandRunning: tracker.running }))
+        .toBe('cancel-turn')
+      expect(noticeText(h)).not.toContain('is not listed')
+    }
+    finally { catalog.resolve(false) }
+    await selection
+    expect(noticeText(h)).toContain('is not listed in the p catalog')
+  })
+
+  it('drops a late warning after another command changes the route', async () => {
+    const catalog = deferred<boolean>()
+    const h = harness(llmWith({ isModelInCatalog: () => catalog.promise }))
+    const selection = h.run('p/old')
+    try {
+      await flushUpdates()
+      h.ctx.modelSelection.current = { provider: 'q', model: 'new' }
+    }
+    finally { catalog.resolve(false) }
+    await selection
+    expect(noticeText(h)).not.toContain('is not listed')
   })
 
   it('stays quiet when the provider lists the model', async () => {

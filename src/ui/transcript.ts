@@ -305,8 +305,7 @@ function attemptFailureCode(stream: readonly AssistantStreamRecord[] | undefined
  * A provider refusal is a policy decision, not a terminal failure, and its
  * message already states the reason; leading with the raw error code would read
  * as a crash instead of an answer the provider declined to give. Unusable
- * tool-call arguments are the same kind of transport detail: the attempt failed
- * before any tool ran, so the notice names what happened instead of the code.
+ * tool-call arguments fail that model attempt before its tool calls are dispatched.
  * @param error - code and message recorded on the turn's end reason.
  * @returns one transcript notice line.
  */
@@ -318,7 +317,7 @@ function turnFailureText(error: { readonly code: string; readonly message: strin
   }
   if (error.code === INVALID_TOOL_ARGUMENTS) {
     const detail = error.message === '' ? '' : ': ' + error.message
-    return 'The model returned invalid tool arguments; no tool ran' + detail
+    return 'The model returned invalid tool arguments. Tool calls from that response were skipped' + detail
   }
   return 'Turn failed: ' + error.code + ': ' + error.message
 }

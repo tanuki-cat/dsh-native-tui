@@ -75,6 +75,60 @@ function settingsOf(providers: Record<string, unknown>, revisions: readonly numb
   return { service: service as unknown as SettingsService, calls }
 }
 
+describe('standalone pi-ai provider rows', () => {
+  const row = { provider: 'gw', settingsNs: 'team-gateway', settingsPath: [] }
+
+  it('rejects an occupied route before asking for its endpoint or credentials', async () => {
+    const { service, calls } = settingsOf({}, [1])
+    const discoverModels = vi.fn()
+    const set = vi.fn()
+    const ctx = contextOf({ settings: service, credentials: { set }, llm: { listConfigurableProviders: () => [row], discoverModels } })
+    vi.mocked(showChoice).mockResolvedValueOnce('openai-completions')
+    vi.mocked(showTextInput).mockResolvedValueOnce('gw')
+
+    await providerCommand(ctx, 'add')
+
+    expect(ctx.notices.at(-1)?.text).toContain('settings row "team-gateway"')
+    expect(showTextInput).toHaveBeenCalledTimes(1)
+    expect(discoverModels).not.toHaveBeenCalled()
+    expect(set).not.toHaveBeenCalled()
+    expect(calls).toHaveLength(0)
+  })
+
+  it('detects a row that takes over the route while the wizard is open', async () => {
+    const { service, calls } = settingsOf({}, [1])
+    const set = vi.fn()
+    const list = vi.fn().mockReturnValueOnce([]).mockReturnValue([row])
+    const ctx = contextOf({
+      settings: service,
+      credentials: { set },
+      llm: { listConfigurableProviders: list, discoverModels: async () => [{ id: 'm1' }] },
+    })
+    vi.mocked(showChoice).mockResolvedValueOnce('openai-completions').mockResolvedValueOnce('store')
+      .mockResolvedValueOnce('0').mockResolvedValueOnce('text')
+    vi.mocked(showTextInput).mockResolvedValueOnce('gw').mockResolvedValueOnce('https://gateway.example/v1')
+      .mockResolvedValueOnce('fixture-key').mockResolvedValueOnce('low,medium,high')
+
+    await providerCommand(ctx, 'add')
+
+    expect(ctx.notices.at(-1)?.text).toContain('settings row "team-gateway"')
+    expect(calls).toHaveLength(0)
+    expect(set).not.toHaveBeenCalled()
+    expect(ctx.modelSelection.current).toBeUndefined()
+  })
+
+  it.each(['edit gw', 'models gw', 'input gw/m1'])('protects a settings entry shadowed by a row from /provider %s', async command => {
+    const { service, calls } = settingsOf({ gw: {} }, [1])
+    const ctx = contextOf({ settings: service, llm: { listConfigurableProviders: () => [row] } })
+
+    await providerCommand(ctx, command)
+
+    expect(ctx.notices.at(-1)?.text).toContain('settings row "team-gateway"')
+    expect(showChoice).not.toHaveBeenCalled()
+    expect(calls).toHaveLength(0)
+  })
+})
+
 describe('/provider add credential handling', () => {
   it('does not store an API key when the wizard is cancelled later', async () => {
     const credentials = { set: vi.fn(async () => undefined), resolve: async () => undefined }

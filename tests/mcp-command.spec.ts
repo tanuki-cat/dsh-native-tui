@@ -87,16 +87,21 @@ describe('/mcp list output', () => {
     expect(text).not.toContain('\u001B')
   })
 
-  it('marks a server declared by a Loader row instead of reporting it as unknown', async () => {
+  it('describes plugin registrations without guessing which configuration owns each server', async () => {
     const { settings } = settingsOf({}, [1])
     const ctx = contextOf({
       settings,
-      mcpManager: { list: () => [{ name: 'docs', configured: true, status: { state: 'connected', toolCount: 3 } }] },
+      mcpManager: { list: () => [
+        { name: 'docs', configured: true, status: { state: 'connected', toolCount: 3 } },
+        { name: 'notion', configured: true, status: { state: 'connected', toolCount: 2 } },
+      ] },
     })
     await mcpCommand(ctx, 'list')
     const text = ctx.notices.map(notice => notice.text).join('\n')
-    expect(text).toContain('docs  plugin row  connected · 3 tools')
-    expect(text).toContain('Rows marked "plugin row" come from a Loader row')
+    expect(text).toContain('docs  plugin registration  connected · 3 tools')
+    expect(text).toContain('notion  plugin registration  connected · 2 tools')
+    expect(text).toContain('through their declaring configuration or plugin')
+    expect(text).not.toContain('profile patch')
     expect(text).not.toContain('unknown')
   })
 
@@ -109,19 +114,19 @@ describe('/mcp list output', () => {
     await mcpCommand(ctx, 'list')
     const text = ctx.notices.map(notice => notice.text).join('\n')
     expect(text).toContain('demo  unknown')
-    expect(text).not.toContain('plugin row')
+    expect(text).not.toContain('plugin registration')
   })
 })
 
 describe('/mcp remove', () => {
-  it('explains that a row-declared server is removed through its Loader row', async () => {
+  it('directs removal of a registered server to its declaring configuration or plugin', async () => {
     const { settings, writes } = settingsOf({}, [1])
     const ctx = contextOf({
       settings,
       mcpManager: { list: () => [{ name: 'docs', configured: true, status: { state: 'connected' } }] },
     })
     await mcpCommand(ctx, 'remove docs')
-    expect(ctx.notices.at(-1)?.text).toContain('declared by a Loader row')
+    expect(ctx.notices.at(-1)?.text).toContain('Remove or disable its declaring configuration or plugin')
     expect(writes).toHaveLength(0)
   })
 

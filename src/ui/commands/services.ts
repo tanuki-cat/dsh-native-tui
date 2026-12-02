@@ -22,6 +22,7 @@ export interface LLM {
     readonly provider: string
     readonly displayName?: string
     readonly settingsNs?: string
+    readonly settingsPath?: readonly string[]
     readonly nativeAuth?: { readonly env?: readonly string[]; readonly oauth?: boolean }
     readonly defaultBaseURL?: string
     readonly baseURLEnv?: readonly string[]
