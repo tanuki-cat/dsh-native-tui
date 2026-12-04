@@ -88,7 +88,7 @@ async function run(preset, fullscreen, width, theme) {
         await new Promise(resolve => setTimeout(resolve, 40))
       }
     }
-    await waitFor(() => strip(out).includes('enter send'), 'startup')
+    await waitFor(() => strip(out).includes('● Ready'), 'startup')
     child.stdin.write('check tool keywords\r')
     await waitFor(() => frames().some(frame => frame.status.includes('Ready') && frame.lines.some(line => line.includes('KEYWORDS DONE'))), 'answer')
     const records = frames(), rows = records.flatMap(frame => frame.rawLines)

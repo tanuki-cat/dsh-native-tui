@@ -116,9 +116,9 @@ dnt --resume <session-id>        # 参数原样透传；退出时会打印这条
 - 上下文压缩：默认 preset 启用 `compaction-basic` 与 tool-result pruner。TUI 渲染 compaction start/summary/end；prune 隐藏对应 tool 卡片并保留 prune notice；session 级 tool memory 会忽略同一 callId 的晚到 / 重复 call/result，即使原始事件已离开 retained window。进程在 compaction 中途崩溃后 resume，卡片尾行显示 `⚠ interrupted` 而不是一直停在 `⟳ compacting…`。`/compact` 作为 Host command 可手动触发。
 - 终端窗口标题：启动后写入 `<产品标题> · <workspace 目录名>`（OSC 0），标签页能直接看出是哪个 checkout 的会话，例如 `DeepSeek Harness · dsh-native-tui`。控制字符会被压平（BEL 会截断 OSC 序列），目录名超过 48 字符截断；只在标题变化时写入。启动时同时把进程名设为 `dsh`：iTerm2 的 Show current job name 读前台进程的 argv[0]，否则标签页会在标题后追加 `(node)`。
 - 终端标签页状态通过 OSC 7501 Program Status Protocol 上报 `idle` / `working` / `blocked` / `done` / `error`，程序标识固定为 `app=dsh`。turn 运行中为 `working`。审批和问答的提示分别为 `waiting:permission` 和 `waiting:question`，通过 OSC 7501 的 `msg` 字段发送，状态为 `blocked`，类型为 `permission` 或 `question`。`turn/end` 的 `completed` 与 `error` 在下一轮开始前保持 `done` / `error`，取消、中断、token 上限等结束原因回落为 `idle`。默认启动时查询终端是否支持 OSC 7501，收到支持回复后上报状态。状态变化时更新，退出时清除。OSC 0 标题独立维护。
-- 页面骨架：header 展示产品标题和 Session id，区域之间使用留白。输入框以 `›` 开头，空输入时显示 `Ask DeepSeek Harness to do anything`；提示不进入草稿或请求。面板通过终端实际背景混色，滚动时保留隐藏行数提示；执行等待/重试行位于输入框上方。输入框下方固定两行：`provider/model effort · ~/workspace · git main · Ready · Context 42% used`，以及模式、原生权限与快捷键。字段以低对比度的 ` · ` 分隔，工作目录会将 home 简写为 `~`；工作区位于 Git 仓库时在目录后显示当前分支（detached HEAD 显示短 commit），目录不在 Git 仓库内（或 `HEAD` 不可读）时不显示该字段。
-- 状态栏按终端显示列宽自适应：宽屏补充 preset、附件数与已产生的 turns/steps/tok/s/tok/cache，零值计数和未知统计不占主状态行；窄屏缩短目录、去掉 `git ` 标签和字段标签、隐藏辅助字段，优先保留模型、Ready/Working、上下文和附件提示。模式与原生权限优先于快捷键。两行均不自动折行，极窄窗口截断；放大终端会恢复被隐藏的信息，中文、emoji 和 ANSI 着色均按实际列宽计算。
-- 模型名与 reasoning effort 统一使用柔和暖色，目录绿色、Ready 紫色；provider 使用次级文本；上下文与统计字段整段着色：上下文按阈值由强调蓝转黄/红，turns/steps 强调蓝、tok/s 绿色、tok 暖色、cache 紫色。推理选择控件保留 7 档颜色（off 灰 / minimal 青绿 / low 暗绿 / medium 浅蓝 / high 粉红 / xhigh 洋红 / max 红）；preset 保留紫色，附件和交互强调使用蓝色，Git 分支名同样使用强调蓝。Working、告警、危险权限和上下文阈值保留警示色；`plain` 主题不着色。
+- 页面骨架：header 展示产品标题和 Session id，区域之间使用留白。输入框以 `›` 开头，空输入时显示 `Ask DeepSeek Harness to do anything`；提示不进入草稿或请求。面板通过终端实际背景混色，滚动时保留隐藏行数提示；执行等待/重试行位于输入框上方。输入框下方固定两行，逐行居中：第一行说明会话在哪里、在做什么（`✦ provider/model effort · ⌂ ~/workspace · ⎇ main · ● Ready`），第二行说明会话已花掉多少以及它如何运行（`▤ Context 42% (420K/1M) · ↑324K ↓92.7K · ◍ cache 99% · ⧗ 81.8 tok/s · 4 turns · 12 steps · ◈ preset · off · permission workspace-write`）。快捷键提示不再占用状态行，键位由 `/help` 记录。每个字段前有一个单格宽字形（`✦` 模型、`⌂` 目录、`⎇` 分支、`●`/`◐` 空闲/运行、`▤` 上下文、`↑`/`↓` 提示与生成 token、`◍` cache、`⧗` 速率、`◈` preset），字段之间用低对比度的 ` · ` 分隔；字形一律取单格宽符号而非 emoji，避免两格宽字符把固定行高的状态块顶歪。上下文把占比与 `估计/窗口` 写在一起，token 用量按提示侧与生成侧分开显示。工作目录会将 home 简写为 `~`；工作区位于 Git 仓库时在目录后显示当前分支（detached HEAD 显示短 commit），目录不在 Git 仓库内（或 `HEAD` 不可读）时不显示该字段。
+- 状态栏按终端显示列宽自适应：宽屏补充 preset、附件数与已产生的 turns/steps/tok/s/tok/cache，零值计数和未知统计不占主状态行；两行各自独立收缩，窄屏依次去掉 provider、上下文标签、分支字形、turns/steps、token 拆分与 cache/速率，并把上下文压缩成 `▤ 31% (324K/1M)`（仍保留窗口），最后才隐藏目录；优先保留模型、Ready/Working、上下文、附件提示、模式与原生权限。模式与原生权限排在用量行末尾，丢弃优先级与上下文同级、留到最后，因为「当前是只读还是可写」决定了能否放手让它改文件。两行均不自动折行，极窄窗口截断；居中只在有富余列宽时生效，行本身占满时不额外加空格，因此行高不随内容增减变化。放大终端会恢复被隐藏的信息，中文、emoji 和 ANSI 着色均按实际列宽计算。
+- 模型名与 reasoning effort 统一使用柔和暖色，目录绿色、Ready 紫色；provider 使用次级文本；上下文与统计字段整段着色：上下文按阈值由强调蓝转黄/红，turns/steps 强调蓝、tok/s 绿色、提示侧 token 绿色、生成侧 token 暖色、cache 紫色。推理选择控件保留 7 档颜色（off 灰 / minimal 青绿 / low 暗绿 / medium 浅蓝 / high 粉红 / xhigh 洋红 / max 红）；preset 保留紫色，附件和交互强调使用蓝色，Git 分支名同样使用强调蓝。Working、告警、危险权限和上下文阈值保留警示色；`plain` 主题不着色。
 - 启动时限时查询终端前景与背景；`auto` 随实际背景选择深浅配色。支持真彩色及 256 色降级，收到迟到的颜色回复或终端主题变化通知时刷新画面，并保留工具/context 展开状态；终端不响应时继续使用回退配色。
 - 上下文读 token meter 的 `contextPressure` 投影（最近一次 provider 采样 + 此后 surface 增减，包含 compaction 影响），首次 provider 采样前显示 `Context —`。状态栏按当前 Host 策略的有效压缩检查线着色，并显示选中模型已生效的手动基线，例如 `Compaction baseline 77%`。`/context` 展示用量、构成和实际检查线，已知检查线可以在首次用量采样前查看。
 - token 用量与 cache 命中率按 Web 口径：总量取四桶之和、部分命中不会显示成 100%，数字格式与 Web 统计 pill 一致。`tok/s` 是整段 Session 的累计 decode 速率（`decodeTokens / (decodeMs / 1000)`），不是瞬时速率，低于 10 时保留一位小数。
@@ -192,7 +192,7 @@ dnt --resume <session-id>        # 参数原样透传；退出时会打印这条
 | `/sessions` | 列出本终端创建的 Session |
 | `/resume <id>` | 恢复指定 Session |
 | `/status` | Session、cwd、模型、状态、事件数 |
-| `/context` | 上下文占用、压缩触发点，以及系统提示词 / 工具定义 / 对话消息的占比（三项合计等于占用） |
+| `/context` | 参考面板式布局：窗口点阵（占用部分按分类着色）与右侧图例并排，图例给出系统提示词 / 工具定义 / 对话消息的占比与剩余空间（各项以窗口为分母，合计 100%）；下方给出压缩触发点及调整命令。窄终端自动改为上下堆叠 |
 | `/context threshold [percent]` | 为当前 preset 中的选中模型预览并保存自动压缩检查线。超预算时可选择最高可行的整数百分比，保存后按提示重载当前会话 |
 | `/skill [<name>\|list [page]\|read <name>]` | 选择技能并暂存调用（Enter 发送）、分页查看全表、或阅读正文 |
 | `/skill:<name> [instructions]` | 调用指定技能并附带指令，不受同名命令遮蔽 |
@@ -620,7 +620,7 @@ node scripts/fake-tty-git-branch.mjs         # 状态行 Git 分支：仓库内�
 node scripts/fake-tty-stream-smooth.mjs      # 流式大 chunk
 node scripts/fake-tty-main-screen-scroll.mjs # main-screen 长 transcript
 node scripts/fake-tty-model-picker.mjs       # /model 选择器与冷/热路径耗时（需网络：查 CodeBuddy 目录）
-node scripts/fake-tty-context.mjs            # /context 占用、占比图与三个分项（自建 mock provider）
+node scripts/fake-tty-context.mjs            # /context 占用、点阵、图例与剩余空间（自建 mock provider）
 node scripts/fake-tty-compaction-threshold.mjs # 按模型设置检查线、重载和真实 Host 触发（自建 mock provider）
 node scripts/fake-tty-skills.mjs             # /skill 列表、分页、标签、选择过滤与真实调用链路（自建临时 workspace 与技能）
 node scripts/fake-tty-reasoning-cycle.mjs    # Shift+Tab 编码、连按、草稿、弹窗及 level → wire 映射（自建临时 profile 与 mock provider）

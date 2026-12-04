@@ -41,7 +41,7 @@ let mapTitleBaseline = 0
 const countMapTitles = text => (text.match(/Reasoning map · mock\/mock-model/g) ?? []).length
 const tick = setInterval(() => {
   const text = strip(out)
-  if (phase === 'start' && text.includes('enter send')) {
+  if (phase === 'start' && text.includes('● Ready')) {
     phase = 'model'
     try { child.stdin.write('/model mock/mock-model\r') } catch {}
   }

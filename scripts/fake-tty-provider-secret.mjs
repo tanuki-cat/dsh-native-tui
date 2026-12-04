@@ -10,7 +10,7 @@ child.stderr.on('data', d => { err += String(d) })
 let phase = 0
 const tick = setInterval(() => {
   const text = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-  if (phase === 0 && text.includes('enter send')) { phase = 1; try { child.stdin.write('/provider add\r') } catch {} }
+  if (phase === 0 && text.includes('● Ready')) { phase = 1; try { child.stdin.write('/provider add\r') } catch {} }
   else if (phase === 1 && text.includes('Provider type')) { phase = 2; try { child.stdin.write('\r') } catch {} }
   else if (phase === 2 && text.includes('Provider route')) { phase = 3; try { child.stdin.write('bad-route\r') } catch {} }
   else if (phase === 3 && text.includes('Base URL')) { phase = 4; try { child.stdin.write('https://example.invalid/v1\r') } catch {} }

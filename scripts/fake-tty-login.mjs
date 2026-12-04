@@ -40,7 +40,7 @@ try {
     out += String(chunk)
     pending += String(chunk)
     const text = pending.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-    if (stage === 0 && text.includes('enter send')) {
+    if (stage === 0 && text.includes('● Ready')) {
       stage = 1; pending = ''
       child.stdin.write('/login\r')
     }

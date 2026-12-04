@@ -48,7 +48,7 @@ function contextOf(services: Record<string, unknown>, signal = new AbortControll
     showHostSettings: () => undefined,
     modelSelection: {},
     setContextWindow: () => undefined,
-    readContext: () => ({ metrics: { turns: 0, steps: 0, totalTokens: 0 }, breakdown: undefined }),
+    readContext: () => ({ metrics: { turns: 0, steps: 0, totalTokens: 0, promptTokens: 0, outputTokens: 0 }, breakdown: undefined }),
     persistSelection: async () => undefined,
   }
   return ctx as unknown as CommandContext & { notices: Notice[] }

@@ -117,7 +117,7 @@ let expanded = false
 let collapsedAgain = false
 const tick = setInterval(() => {
   const text = strip(out)
-  if (phase === 0 && text.includes('enter send')) { phase = 1; try { child.stdin.write('run the native diff probe\r') } catch {} }
+  if (phase === 0 && text.includes('● Ready')) { phase = 1; try { child.stdin.write('run the native diff probe\r') } catch {} }
   else if (phase === 1 && text.includes('Show details')) {
     collapsedInitially = !text.includes(previewTail)
     phase = 2

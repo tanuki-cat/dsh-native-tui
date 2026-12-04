@@ -10,7 +10,7 @@ child.stderr.on('data', d => { err += String(d) })
 let phase = 0
 const tick = setInterval(() => {
   const text = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-  if (phase === 0 && text.includes('enter send')) { phase = 1; try { child.stdin.write('/preset\r') } catch {} }
+  if (phase === 0 && text.includes('● Ready')) { phase = 1; try { child.stdin.write('/preset\r') } catch {} }
   else if (phase === 1 && text.includes('Agent preset')) { phase = 2; try { child.stdin.write('\x1b') } catch {} }
   else if (phase === 2 && !text.includes('Agent preset')) { phase = 3; try { child.stdin.write('/help\r') } catch {} }
   else if (phase === 3 && text.includes('Tool calls') === false && text.includes('Host commands:')) {

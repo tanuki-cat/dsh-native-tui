@@ -94,7 +94,7 @@ try {
   child.stdout.on('data', chunk => {
     output += chunk
     const screen = clean()
-    if (phase === 0 && screen.includes('enter send')) {
+    if (phase === 0 && screen.includes('● Ready')) {
       phase = 1
       child.stdin.write('/plugins update ' + bundle + ' 1.1.0\r')
     } else if (phase === 1 && screen.includes('1.0.0 → 1.1.0?')) {

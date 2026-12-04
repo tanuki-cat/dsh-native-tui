@@ -121,7 +121,7 @@ try {
       await new Promise(resolve => setTimeout(resolve, 25))
     }
   }
-  await step(/enter send/u)
+  await step(/● Ready/u)
   await step(/MCP server name/u, '/mcp add\r')
   await step(/MCP transport/u, 'demo\r')
   await step(/MCP endpoint URL/u, '\x1b[B\r')

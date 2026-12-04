@@ -10,7 +10,7 @@ child.stderr.on('data', d => { err += String(d) })
 let phase = 0
 const tick = setInterval(() => {
   const text = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-  if (phase === 0 && text.includes('enter send')) { phase = 1; try { child.stdin.write('/attach paste\r') } catch {} }
+  if (phase === 0 && text.includes('● Ready')) { phase = 1; try { child.stdin.write('/attach paste\r') } catch {} }
   else if (phase === 1 && text.includes('Attached clipboard image')) { phase = 2; try { child.stdin.write('/attachments\r') } catch {} }
   else if (phase === 2 && text.includes('Attachments') && text.includes('0. clipboard.png')) { phase = 3; try { child.stdin.write('\r') } catch {} }
   else if (phase === 3 && text.includes('Attachment · clipboard.png')) { phase = 4; try { child.stdin.write('\r') } catch {} }

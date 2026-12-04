@@ -81,7 +81,7 @@ try {
   child.stdout.on('data', chunk => { out += chunk }); child.stderr.on('data', chunk => { err += chunk })
   tick = setInterval(() => {
     const text = strip(out), fresh = text.slice(baseline)
-    if (phase === 'ready' && text.includes('enter send')) { baseline = text.length; input('/mode accept-edits\r'); phase = 'mode'; return }
+    if (phase === 'ready' && text.includes('● Ready')) { baseline = text.length; input('/mode accept-edits\r'); phase = 'mode'; return }
     if (phase === 'mode' && fresh.includes('Mode: accept edits')) { baseline = text.length; input('DETAILSPROBE:reject\r'); phase = 'mcp'; return }
     if (phase === 'mcp' && fresh.includes('Approval required')) {
       checks.mcpPreview = fresh.includes('mcp fixture.lookup src/mcp-target.ts')
@@ -102,7 +102,7 @@ try {
     }
     // Reject leads the list, so Enter fails the call closed.
     if (phase === 'reject' && fresh.includes('Approval required')) { input('\r'); baseline = text.length; phase = 'rejected'; return }
-    if (phase === 'rejected' && fresh.includes('DONE reject') && fresh.lastIndexOf('enter send') > fresh.lastIndexOf('DONE reject')) {
+    if (phase === 'rejected' && fresh.includes('DONE reject') && fresh.lastIndexOf('● Ready') > fresh.lastIndexOf('DONE reject')) {
       checks.rejection = !existsSync(deniedFile) && /rejected/i.test(results.get('reject') ?? '')
       checks.skillSummary = text.includes('└ Skill fixture-alpha') && text.includes('    Skill fixture-beta')
       checks.cardSummary = text.includes('MCP fixture.lookup src/mcp-target.ts') && text.includes('    Bash printf TOOL_DETAILS_DENIED') && text.includes('    Todo write 2 tasks')
@@ -112,7 +112,7 @@ try {
       checks.allowedPreview = fresh.includes('bash printf TOOL_DETAILS_ALLOWED')
       input('\x1b[B\r'); baseline = text.length; phase = 'allowed'; return
     }
-    if (phase === 'allowed' && fresh.includes('DONE allow') && fresh.lastIndexOf('enter send') > fresh.lastIndexOf('DONE allow')) {
+    if (phase === 'allowed' && fresh.includes('DONE allow') && fresh.lastIndexOf('● Ready') > fresh.lastIndexOf('DONE allow')) {
       checks.allowEffect = existsSync(allowedFile) && readFileSync(allowedFile, 'utf8') === 'TOOL_DETAILS_ALLOWED'
       input('\x04'); phase = 'done'
     }

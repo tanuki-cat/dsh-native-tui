@@ -10,7 +10,7 @@ child.stderr.on('data', d => { err += String(d) })
 let sent = false
 const tick = setInterval(() => {
   const text = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-  if (!sent && text.includes('enter send')) { sent = true; try { child.stdin.write('quit\r') } catch {} }
+  if (!sent && text.includes('● Ready')) { sent = true; try { child.stdin.write('quit\r') } catch {} }
 }, 250)
 const hard = setTimeout(() => { try { child.kill('SIGTERM') } catch {} }, 10000)
 child.on('exit', (code, signal) => {

@@ -46,7 +46,7 @@ let typed = false
 let applied = false
 const tick = setInterval(() => {
   const text = strip(out)
-  if (!typed && text.includes('enter send')) {
+  if (!typed && text.includes('● Ready')) {
     typed = true
     try { child.stdin.write('/smoke') } catch {}
   }

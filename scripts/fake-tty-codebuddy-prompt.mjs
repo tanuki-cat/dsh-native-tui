@@ -74,7 +74,7 @@ let finished = false
 const started = Date.now()
 const tick = setInterval(() => {
   const text = strip(out)
-  if (phase === 'start' && text.includes('enter send')) {
+  if (phase === 'start' && text.includes('● Ready')) {
     // Type a prefix first: the subcommand must be discoverable in the menu.
     write('/codebuddy pr')
     advance('completion')

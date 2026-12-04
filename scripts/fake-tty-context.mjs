@@ -64,50 +64,66 @@ async function run(fullscreen, theme, columns) {
     }
   }
   try {
-    await waitFor(() => stripTerminalSequences(out).includes('enter send'), 'startup')
+    await waitFor(() => stripTerminalSequences(out).includes('● Ready'), 'startup')
     child.stdin.write('probe context composition\r')
     await waitFor(() => frames().some(frame => frame.status.includes('Ready') && frame.lines.some(line => line.includes('CONTEXT COLOR PROBE DONE'))), 'usage sample')
     child.stdin.write('/context\r')
-    const reportFrame = frame => frame.lines.some(line => line.includes('Context used:')) && frame.lines.some(line => line.includes('tool definitions'))
+    const reportFrame = frame => frame.lines.some(line => line.includes('Context Usage')) && frame.lines.some(line => line.includes('tool definitions'))
     await waitFor(() => frames().some(reportFrame), 'context report')
     const records = frames(), frame = records.find(reportFrame)
-    const barRaw = frame.rawLines.find(line => /[█░]{8,}/u.test(stripTerminalSequences(line)))
-    assert.ok(barRaw, 'composition bar is visible')
-    const bar = stripTerminalSequences(barRaw).trim()
-    const percent = Number(/Context used: (\d+)%/u.exec(frame.lines.join('\n'))?.[1])
-    const filled = [...bar].filter(char => char === '█').length
-    assert.equal(bar.length, 40)
-    assert.equal(filled, Math.round(percent / 100 * 40), 'fill matches reported window occupancy')
+    // The matrix occupies the left column of every row it shares with the legend.
+    // The notice indents the whole block by two, and an escape sequence contains
+    // no spaces, so trimming that indent and splitting on the gap isolates it.
+    const matrixColumn = line => line.trimStart().split('  ')[0]
+    const barRaw = frame.rawLines.find(line => /[●░]{8,}/u.test(stripTerminalSequences(line)))
+    assert.ok(barRaw, 'composition matrix is visible')
+    const percent = Number(/\((\d+(?:\.\d+)?)%\)/u.exec(frame.lines.find(line => line.includes('tokens (')) ?? '')?.[1])
+    const matrixRows = frame.rawLines.filter(line => /[●░]{8,}/u.test(stripTerminalSequences(matrixColumn(line))))
+    assert.ok(matrixRows.length > 1, 'matrix spans the legend height')
+    const cells = matrixRows.map(line => stripTerminalSequences(matrixColumn(line)).trim())
+    // Every row is the same width, so the block is a rectangle rather than a wedge.
+    assert.equal(new Set(cells.map(row => row.length)).size, 1, 'matrix rows share one width')
+    // The matrix draws the same occupancy the headline states, to rounding.
+    const used = [...cells.join('')].filter(char => char === '●').length
+    assert.ok(Math.abs(used / cells.join('').length * 100 - percent) < 2, 'fill matches reported window occupancy')
     const legend = ['system prompt', 'tool definitions', 'messages'].map(label => frame.rawLines.find(line => line.includes(label)))
     assert.ok(legend.every(Boolean), 'all legend rows are visible')
     const codes = theme === 'light' ? [243, 98, 25] : [245, 141, 39]
     if (theme === 'plain') {
       assert.ok([barRaw, ...legend].every(line => !/\x1b\[38;/u.test(line)), 'plain report has no foreground colors')
     } else {
+      // One bucket may wrap onto several rows, so every run of its colour counts.
+      const painted = matrixRows.map(matrixColumn).join('')
       let coloredFill = 0
       for (const [index, code] of codes.entries()) {
-        const segment = new RegExp('\\x1b\\[38;5;' + code + 'm(█+)').exec(barRaw)
-        assert.ok(segment, 'bar includes bucket color ' + code)
-        coloredFill += segment[1].length
-        assert.ok(legend[index].includes('\x1b[38;5;' + code + 'm█'), 'legend matches bucket color ' + code)
+        const runs = [...painted.matchAll(new RegExp('\\x1b\\[38;5;' + code + 'm(●+)', 'gu'))]
+        assert.ok(runs.length > 0, 'matrix includes bucket color ' + code)
+        coloredFill += runs.reduce((sum, run) => sum + run[1].length, 0)
+        assert.ok(legend[index].includes('\x1b[38;5;' + code + 'm●'), 'legend matches bucket color ' + code)
       }
-      assert.equal(coloredFill, filled)
+      assert.equal(coloredFill, used, 'every filled cell carries its bucket color')
     }
     const count = value => {
-      const match = /~([\d.]+)([KM]?)/u.exec(value)
+      const match = /([\d.]+)([KM]?) tokens/u.exec(value)
       return match ? Number(match[1]) * (match[2] === 'M' ? 1000000 : match[2] === 'K' ? 1000 : 1) : Number.NaN
     }
     const total = legend.map(line => count(stripTerminalSequences(line))).reduce((sum, value) => sum + value, 0)
-    const headline = frame.lines.find(line => line.includes('Context used:'))
-    assert.match(headline, /Context used: \d+%  ·  ~[\d.]+[KM] \/ 128K/u, 'headline retains occupancy and configured window')
-    assert.ok(Math.abs(total - count(headline)) / count(headline) < 0.02, 'rounded composition sums to occupancy')
+    const headline = frame.lines.find(line => line.includes('128K tokens ('))
+    assert.match(headline, /[\d.]+[KM]\/128K tokens \(\d+(\.\d+)?%\)/u, 'headline retains occupancy and configured window')
+    // The headline states used/window; only the first figure is the occupancy the
+    // composition was rebased onto, so the window half must not be read as it.
+    const occupied = /([\d.]+)([KM]?)\/[\d.]+[KM]? tokens/u.exec(headline)
+    const usedTokens = Number(occupied[1]) * (occupied[2] === 'M' ? 1000000 : occupied[2] === 'K' ? 1000 : 1)
+    assert.ok(Math.abs(total - usedTokens) / usedTokens < 0.02, 'rounded composition sums to occupancy')
     assert.ok(legend.every(line => /\d+\.\d%/u.test(line)), 'shares retain fractional percentages')
-    assert.equal(new Set(legend.map(line => stripTerminalSequences(line).indexOf('%'))).size, 1, 'legend percentage columns stay aligned')
+    assert.equal(new Set(legend.map(line => stripTerminalSequences(line).search(/\d+(\.\d+)?%/u))).size, 1, 'legend percentage columns stay aligned')
     const reportText = frame.lines.map(line => line.trim()).join(' ').replace(/\s+/gu, ' ')
     assert.ok(!reportText.includes('Waiting for the first provider usage sample'))
     assert.ok(!reportText.includes('Composition: unknown'))
-    assert.equal((reportText.match(/Shares split the/gu) ?? []).length, 1, 'report states one rebased split total')
+    assert.equal((reportText.match(/Shares are measured against the same window/gu) ?? []).length, 1, 'report states one rebased split total')
     assert.ok(reportText.includes('Reasoning the request does not replay is left out'), 'report retains the rebasing explanation')
+    assert.ok(reportText.includes('Free space:'), 'report closes the window with the space left in it')
+    assert.ok(reportText.includes('To override, run /context threshold'), 'report names the command that moves the trigger')
     assert.ok(!records.some(frame => frame.overflow), 'all rows fit')
     child.stdin.write('\x04')
     let deadline
@@ -115,7 +131,7 @@ async function run(fullscreen, theme, columns) {
       deadline = setTimeout(() => reject(new Error(label + ': shutdown timed out')), 20000)
     })]).finally(() => { clearTimeout(deadline) })
     assert.equal(exit[1], null); assert.equal(exit[0], 0)
-    console.log(label, 'PASS', JSON.stringify({ filled, percent, bucketColors: theme === 'plain' ? 'none' : codes, compositionMatchesOccupancy: true, overflow: false }))
+    console.log(label, 'PASS', JSON.stringify({ used, percent, bucketColors: theme === 'plain' ? 'none' : codes, compositionMatchesOccupancy: true, overflow: false }))
   } catch (error) {
     console.error(label, stripTerminalSequences(out).slice(-5000), err.slice(-2000))
     throw error

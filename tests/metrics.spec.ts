@@ -5,8 +5,12 @@ import {
   collectSessionMetrics,
   compactionThresholdTokens,
   contextBreakdown,
+  CONTEXT_FILL_GLYPH,
+  CONTEXT_FREE_GLYPH,
+  contextBarCells,
   contextComposition,
   contextCompositionBar,
+  contextCompositionGrid,
   contextCompositionShares,
   contextPressure,
   createSessionMetricsMemo,
@@ -84,7 +88,8 @@ describe('session metrics', () => {
     })
     expect(formatSessionMetrics(metrics)).toContain('2 turns')
     expect(formatSessionMetrics(metrics)).toContain('50 tok/s')
-    expect(formatSessionMetrics(metrics)).toContain('1.5K tok')
+    // Prompt and output are billed apart, so the plain line keeps them apart.
+    expect(formatSessionMetrics(metrics)).toContain('↑1.4K ↓50')
     expect(formatSessionMetrics(metrics)).toContain('cache 89%')
     expect(formatTokenCount(478_000_000)).toBe('478M')
   })
@@ -467,7 +472,7 @@ describe('context composition', () => {
     expect(contextCompositionShares({ systemTokens: 0, toolsTokens: 0, messageTokens: 0 }))
       .toEqual({ system: 0, tools: 0, messages: 0 })
     expect(contextComposition({ systemTokens: 0, toolsTokens: 0, messageTokens: 0 }, 25))
-      .toEqual({ rows: [], bar: '' })
+      .toEqual({ rows: [], bar: '', totalTokens: 0, shares: { system: 0, tools: 0, messages: 0 } })
   })
 
   it('fills only the occupied share of the window, never the whole bar', () => {
@@ -488,7 +493,8 @@ describe('context composition', () => {
     const bar = contextCompositionBar({ system: 500, tools: 250, messages: 250 }, 25, tint)
     // 50/25/25 of the 10 filled cells is 5/2.5/2.5, so the runs are 5/3/2.
     // Every bucket earns more than one cell here, so the minimum rule is moot.
-    expect(bar).toBe('[system:' + '█'.repeat(5) + '][tools:' + '█'.repeat(3) + '][messages:' + '█'.repeat(2) + ']'
+    expect(bar).toBe('[system:' + CONTEXT_FILL_GLYPH.repeat(5) + '][tools:' + CONTEXT_FILL_GLYPH.repeat(3)
+      + '][messages:' + CONTEXT_FILL_GLYPH.repeat(2) + ']'
       + '[system:' + '░'.repeat(30) + ']')
   })
 
@@ -498,7 +504,7 @@ describe('context composition', () => {
     // a colour the bar never draws — the defect this test pins.
     const tint = (bucket: 'system' | 'tools' | 'messages') => (text: string) => '[' + bucket + ':' + text + ']'
     const bar = contextCompositionBar({ system: 816, tools: 10, messages: 174 }, 25, tint)
-    expect(bar).toContain('[tools:█]')
+    expect(bar).toContain('[tools:' + CONTEXT_FILL_GLYPH + ']')
     // The cell comes out of the largest bucket, so the used share is unchanged.
     expect([...contextCompositionBar({ system: 816, tools: 10, messages: 174 }, 25)]
       .filter(cell => cell !== '░')).toHaveLength(10)
@@ -507,7 +513,7 @@ describe('context composition', () => {
   it('never renders measured usage as an empty track', () => {
     // Rounding a 0.5% occupancy to zero cells would contradict the headline.
     expect([...contextCompositionBar({ system: 1000, tools: 0, messages: 0 }, 1)].filter(c => c !== '░')).toHaveLength(1)
-    expect(contextCompositionBar({ system: 1000, tools: 0, messages: 0 }, 100)).toBe('█'.repeat(40))
+    expect(contextCompositionBar({ system: 1000, tools: 0, messages: 0 }, 100)).toBe(CONTEXT_FILL_GLYPH.repeat(40))
   })
 
   it('renders an empty bar only for an empty composition', () => {
@@ -525,7 +531,37 @@ describe('context composition', () => {
       ['tools', 'tool definitions', 300],
       ['messages', 'messages', 100],
     ])
-    expect(new Set(rows.map(row => row.glyph))).toEqual(new Set(['█']))
+    expect(new Set(rows.map(row => row.glyph))).toEqual(new Set([CONTEXT_FILL_GLYPH]))
+  })
+
+  it('fills the matrix in reading order and stops at the occupancy', () => {
+    // The reference panel draws the window as a block, not a line: a 25%
+    // occupancy over a 10x4 matrix is ten cells, all of them at the top.
+    const grid = contextCompositionGrid({ system: 1000, tools: 0, messages: 0 }, 25, undefined, 10, 4)
+    expect(grid).toHaveLength(4)
+    expect(grid.every(row => visibleWidthForTest(row) === 10)).toBe(true)
+    expect(grid.join('')).toBe(CONTEXT_FILL_GLYPH.repeat(10) + CONTEXT_FREE_GLYPH.repeat(30))
+  })
+
+  it('keeps a cell for a bucket too small to earn one on share alone in the matrix', () => {
+    const tint = (bucket: 'system' | 'tools' | 'messages') => (text: string) => '[' + bucket + ':' + text + ']'
+    const grid = contextCompositionGrid({ system: 990, tools: 10, messages: 0 }, 50, tint, 10, 4).join('')
+    expect(grid).toContain('[tools:' + CONTEXT_FILL_GLYPH + ']')
+    expect([...grid].filter(cell => cell === CONTEXT_FILL_GLYPH || cell === ']').length).toBeGreaterThan(0)
+  })
+
+  it('renders no matrix for an empty composition', () => {
+    expect(contextCompositionGrid({ system: 0, tools: 0, messages: 0 }, 25, undefined, 10, 4)).toEqual([])
+  })
+
+  it('sizes the track to the terminal instead of overflowing it', () => {
+    // A bar wider than the surface wraps into a second row and the panel loses
+    // its shape, so the width shrinks with the terminal but never past the floor.
+    expect(contextBarCells(undefined)).toBe(40)
+    expect(contextBarCells(200)).toBe(40)
+    expect(contextBarCells(60, 4)).toBe(40)
+    expect(contextBarCells(30, 4)).toBe(26)
+    expect(contextBarCells(10, 4)).toBe(20)
   })
 })
 

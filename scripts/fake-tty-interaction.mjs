@@ -19,7 +19,7 @@ child.stdout.on('data', data => { out += String(data) })
 child.stderr.on('data', data => { err += String(data) })
 
 const steps = [
-  { wait: 'enter send', send: '/help\r', label: 'help' },
+  { wait: '● Ready', send: '/help\r', label: 'help' },
   { wait: 'Local commands', send: '/status\r', label: 'status' },
   { wait: 'Session:', send: '/sessions\r', label: 'sessions' },
   { wait: 'Sessions:', send: 'hello\r', label: 'prompt' },

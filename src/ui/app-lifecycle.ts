@@ -110,7 +110,6 @@ export interface TerminalSurface {
   readonly editor: PromptEditor
   readonly waitStatus: WaitStatusLine
   readonly status: StatusBar
-  readonly footer: StatusBar
   readonly renderer: TranscriptRenderer
   readonly transcript: TranscriptBody
 }
@@ -132,8 +131,10 @@ export function createTerminalSurface(config: ResolvedConfig): TerminalSurface {
   const composerGap = tui instanceof TuiAltScreen
     ? new ScrollToLatest(palette, () => tui.isFollowingOutput, () => { tui.scrollToBottom() })
     : new Spacer(1)
-  const status = new StatusBar(() => palette.dim(' · '))
-  const footer = new StatusBar(() => palette.dim(' · '))
+  // The identity row and the usage row share one centred block: both are short
+  // enough to sit on a single line at ordinary widths, and centring them keeps
+  // the eye on the prompt between them and the transcript above.
+  const status = new StatusBar(() => palette.dim(' · '), { lines: 2, align: 'center' })
   const waitStatus = new WaitStatusLine(palette)
   // Native padding reserves the gutter while the input surface fills the width.
   const editor = new PromptEditor(tui, editorTheme(palette), palette.autocompleteSelection, palette.dialogBand)
@@ -164,7 +165,6 @@ export function createTerminalSurface(config: ResolvedConfig): TerminalSurface {
       { component: waitStatus, basis: 'auto' },
       { component: editor, basis: 'auto' },
       { component: status, basis: 'auto' },
-      { component: footer, basis: 'auto' },
     ]))
   }
   else {
@@ -176,10 +176,9 @@ export function createTerminalSurface(config: ResolvedConfig): TerminalSurface {
     tui.addChild(waitStatus)
     tui.addChild(editor)
     tui.addChild(status)
-    tui.addChild(footer)
   }
   tui.setFocus(editor)
-  return { terminal, tui, terminalTheme, palette, header, editor, waitStatus, status, footer, renderer, transcript }
+  return { terminal, tui, terminalTheme, palette, header, editor, waitStatus, status, renderer, transcript }
 }
 
 /**

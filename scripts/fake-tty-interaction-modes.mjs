@@ -139,7 +139,7 @@ try {
   child.stderr.on('data', chunk => { err += chunk })
   tick = setInterval(() => {
     const text = strip(out)
-    if (!text.includes('enter send')) return
+    if (!text.includes('● Ready')) return
     if (index === tasks.length) { child.stdin.write('\x04'); index += 1; return }
     if (index > tasks.length) return
     const task = tasks[index]
@@ -163,7 +163,7 @@ try {
     if (!answered && task.review && fresh.includes('Approve this plan and leave plan mode?')) {
       answered = true; child.stdin.write(task.review === 'keep' ? '\x1b[B\r' : '\r'); return
     }
-    const completed = fresh.includes(task.done) && (task.input.startsWith('/') || fresh.lastIndexOf('enter send') > fresh.lastIndexOf(task.done))
+    const completed = fresh.includes(task.done) && (task.input.startsWith('/') || fresh.lastIndexOf('● Ready') > fresh.lastIndexOf(task.done))
     if (completed) { task.check?.(fresh); index += 1; started = false }
   }, 100)
   hard = setTimeout(() => { timedOut = true; child.kill('SIGTERM') }, 60000)
@@ -181,7 +181,7 @@ try {
       child.stderr.on('data', chunk => { err += chunk })
       tick = setInterval(() => {
         const text = strip(resumed)
-        if (text.includes('off · permission read-only') && text.includes('enter send')) {
+        if (text.includes('off · permission read-only') && text.includes('● Ready')) {
           checks.resume = true
           clearInterval(tick)
           child.stdin.write(String.fromCharCode(4))

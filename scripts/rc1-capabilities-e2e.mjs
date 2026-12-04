@@ -111,7 +111,7 @@ async function run(preset, enabled) {
   const send = text => { offset = clean(output).length; child.stdin.write(text + '\r') }
   const advance = () => {
     const text = clean(output).slice(offset)
-    if (phase === 0 && text.includes('enter send')) { phase = 1; send(enabled ? '/schedule add 3600 RC1_TASK' : 'CAPABILITY_DEFAULT') }
+    if (phase === 0 && text.includes('● Ready')) { phase = 1; send(enabled ? '/schedule add 3600 RC1_TASK' : 'CAPABILITY_DEFAULT') }
     else if (!enabled && phase === 1 && text.includes('CAPABILITY_DEFAULT_OK') && text.includes('Ready')) { phase = 10; child.stdin.write('\x04') }
     else if (enabled && phase === 1 && text.includes('Task created:')) {
       taskId = text.match(/schedule-[0-9a-f-]+/)?.[0]; assert(taskId); phase = 2; send('/schedule list')

@@ -10,7 +10,7 @@ child.stderr.on('data', d => { err += String(d) })
 let sent = false
 const tick = setInterval(() => {
   const text = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-  if (!sent && text.includes('enter send')) { sent = true; try { child.stdin.write('/export html /tmp/native-tui-export28.html\r') } catch {} }
+  if (!sent && text.includes('● Ready')) { sent = true; try { child.stdin.write('/export html /tmp/native-tui-export28.html\r') } catch {} }
   else if (sent && text.includes('Exported HTML')) { setTimeout(() => { try { child.stdin.write('\x04') } catch {} }, 400) }
 }, 300)
 const hard = setTimeout(() => { try { child.kill('SIGTERM') } catch {} }, 15000)

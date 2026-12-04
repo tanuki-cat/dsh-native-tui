@@ -63,7 +63,7 @@ let sentAt = 0
 const tick = setInterval(() => {
   const text = strip(out)
   const count = (text.match(/Select model · \d+ available/gu) ?? []).length
-  if (phase === 0 && text.includes('enter send')) {
+  if (phase === 0 && text.includes('● Ready')) {
     phase = 1
     sentAt = Date.now()
     send('/model\r')

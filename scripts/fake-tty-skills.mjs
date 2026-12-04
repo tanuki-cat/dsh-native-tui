@@ -142,7 +142,7 @@ const started = Date.now();
 const write = value => { try { child.stdin.write(value); } catch {} };
 const tick = setInterval(() => {
   const text = strip(out);
-  if (phase === 0 && text.includes("enter send")) {
+  if (phase === 0 && text.includes("● Ready")) {
     phase = 1;
     write("/skill list\r");
   }

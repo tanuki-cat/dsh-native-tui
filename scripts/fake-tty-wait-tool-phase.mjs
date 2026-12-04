@@ -148,7 +148,7 @@ let finalAt
 const started = Date.now()
 const tick = setInterval(() => {
   const text = strip(out)
-  if (phase === 'editor' && text.includes('enter send')) {
+  if (phase === 'editor' && text.includes('● Ready')) {
     phase = 'model'
     try { child.stdin.write('/model mock/mock-model\r') } catch {}
   }

@@ -28,7 +28,9 @@ if (logPath !== undefined) {
       const state = this instanceof TuiMainScreen ? this.captureRenderState()
         : { previousLines: this.previousScreen, previousViewportTop: 0 }
       const lines = state.previousLines.map(strip)
-      const statusRow = lines.findLastIndex(line => /(?:^| · )(?:Working|Ready)(?: · |\s*$)/u.test(line))
+      // The state field carries its own glyph (`● Ready`, `◐ Working`), so the
+      // row is found by the label behind it rather than by the separator alone.
+      const statusRow = lines.findLastIndex(line => /(?:^| · )(?:[●◐] )?(?:Working|Ready)(?: · |\s*$)/u.test(line))
       const editorRow = lines.findLastIndex(line => line.startsWith('› '))
       const traceOverlays = process.env.FAKE_TTY_TRACE_OVERLAYS === '1'
       if ((statusRow < 0 || editorRow < 0) && !traceOverlays) return
@@ -38,8 +40,14 @@ if (logPath !== undefined) {
         wait: lines.some(line => line.includes('• Working (') || line.includes('• Retrying ')),
         mark: marks.filter(mark => lines.some(line => line.includes(mark))).join(','),
         width: this.terminal.columns,
-        status: lines[statusRow]?.trimEnd() ?? '',
-        footer: lines[statusRow + 1]?.trimEnd(),
+        status: lines[statusRow]?.trim() ?? '',
+        // The identity line is the first of the two status rows; the usage line
+        // follows it. Mode, native permission and every usage field share that
+        // second line, so there is no footer row below the block any more.
+        usage: lines[statusRow + 1]?.trim() ?? '',
+        // Leading padding is the centring itself, kept apart from the content so
+        // an assertion can check either without stripping the other.
+        indent: (lines[statusRow] ?? '').length - (lines[statusRow] ?? '').trimStart().length,
         overflow: state.previousLines.some(line => !imageLine(line) && visibleWidth(line) > this.terminal.columns),
         ...(traceOverlays ? { overlay: this.hasOverlay() } : {}),
         ...(process.env.FAKE_TTY_FRAME_SNAPSHOT === '1' ? { lines, rawLines: state.previousLines } : {}),

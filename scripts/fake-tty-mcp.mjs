@@ -13,7 +13,7 @@ let replaced = false
 let listTicks = 0
 const tick = setInterval(() => {
   const text = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-  if (phase === 0 && text.includes('enter send')) { phase = 1; try { child.stdin.write('/mcp add\r') } catch {} }
+  if (phase === 0 && text.includes('● Ready')) { phase = 1; try { child.stdin.write('/mcp add\r') } catch {} }
   else if (phase === 1 && text.includes('MCP server name')) { phase = 2; try { child.stdin.write('demo\r') } catch {} }
   else if (phase === 2 && !replaced && text.includes('already exists')) { replaced = true; try { child.stdin.write('\r') } catch {} }
   else if (phase === 2 && text.includes('MCP transport')) { phase = 3; try { child.stdin.write('\r') } catch {} }

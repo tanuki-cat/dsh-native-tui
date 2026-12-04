@@ -89,7 +89,7 @@ async function run(preset, fullscreen, columns, theme) {
         await new Promise(resolve => setTimeout(resolve, 40))
       }
     }
-    await waitFor(() => strip(out).includes('enter send'), 'startup')
+    await waitFor(() => strip(out).includes('● Ready'), 'startup')
     child.stdin.write('edit the four files\r')
     await waitFor(() => frames().some(frame => frame.status.includes('Ready') && frame.lines.some(line => line.includes('MULTI EDIT DONE'))), 'answer')
     for (const file of files) assert.equal(readFileSync(join(workspace, file.path), 'utf8'), file.after + '\n')

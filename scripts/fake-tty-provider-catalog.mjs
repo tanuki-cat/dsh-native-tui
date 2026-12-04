@@ -35,7 +35,7 @@ const seen = { start: false, type: false, picker: false, credential: false, repl
 let finished = false
 const tick = setInterval(() => {
   const text = strip(out)
-  if (!seen.start && text.includes('enter send')) {
+  if (!seen.start && text.includes('● Ready')) {
     seen.start = true
     try { child.stdin.write('/provider add\r') } catch {}
   }

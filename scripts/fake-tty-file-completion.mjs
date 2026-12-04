@@ -35,7 +35,7 @@ const strip = text => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
 let sent = false
 const tick = setInterval(() => {
   const text = strip(out)
-  if (!sent && text.includes('enter send')) {
+  if (!sent && text.includes('● Ready')) {
     sent = true
     try { child.stdin.write('@docs/design') } catch {}
     setTimeout(() => { try { child.stdin.write('\x04') } catch {} }, 2600)

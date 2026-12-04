@@ -131,7 +131,7 @@ try {
   child.stdout.on('data', data => {
     out += String(data)
     const text = strip(out)
-    if (!sent && text.includes('enter send')) {
+    if (!sent && text.includes('● Ready')) {
       sent = true
       child.stdin.write('probe stream recovery\r')
     }

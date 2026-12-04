@@ -180,7 +180,7 @@ describe('active compaction metrics', () => {
     expect(contextReport(after, undefined)).toContain('113,541 tokens')
     expect(fold(events, undefined, budget.window, {}, { ...after.compaction! })).toBe(after)
     expect(contextReport(fold(events, undefined, budget.window, {}, { state: 'disabled', route: 'local/qwen' }), undefined))
-      .toContain('Automatic compaction: disabled')
+      .toContain('Auto-compact: disabled')
   })
 
   it('uses the Host catalogue window for both usage and the check line when they differ', () => {
