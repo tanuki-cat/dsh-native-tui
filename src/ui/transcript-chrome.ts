@@ -1,8 +1,11 @@
-import { sliceByColumn, stripTerminalSequences, truncateToWidth, visibleWidth, type Component } from '@earendil-works/pi-tui'
+import { sliceByColumn, stripTerminalSequences, Text, truncateToWidth, visibleWidth, type Component } from '@earendil-works/pi-tui'
 import type { Palette } from './theme.js'
 import type { TranscriptBlock } from './transcript.js'
+import { ClippedText } from './clipped-text.js'
+import { toolLabel } from './tool-output.js'
 
 type ToolState = Pick<Extract<TranscriptBlock, { kind: 'tool' }>, 'pending' | 'isError' | 'stopped'>
+type ToolFailure = Pick<Extract<TranscriptBlock, { kind: 'tool' }>, 'isError' | 'stopped' | 'errorCode' | 'errorName'>
 
 function clipLine(text: string, width: number, palette: Palette): string {
   const clipped = truncateToWidth(text, width, '…')
@@ -39,6 +42,27 @@ export function toolHeading(text: string, palette: Palette, state: ToolState, ta
     },
     invalidate: () => {},
   }
+}
+
+/**
+ * One trailing status row for a failed or stopped tool call.
+ *
+ * A settled successful call needs no row: its heading already carries the
+ * outcome, and a failure keeps the Host-reported identity so two runs of the
+ * same tool stay distinguishable.
+ * @param state - call state plus the Host-reported failure identity.
+ * @param palette - active palette.
+ * @returns the row, or undefined when the call neither failed nor stopped.
+ */
+export function toolStateRow(state: ToolFailure, palette: Palette): Component | undefined {
+  if (state.isError) {
+    const code = state.errorCode === undefined ? undefined : toolLabel(state.errorCode)
+    const name = state.errorName === undefined || state.errorName === 'Error' ? undefined : toolLabel(state.errorName)
+    const label = code === undefined ? 'error' : name === undefined ? 'error · ' + code : 'error · ' + name + ' · ' + code
+    return new ClippedText(palette.error('  └ ' + label))
+  }
+  if (state.stopped) return new Text(palette.warning('  └ stopped · partial changes retained; inspect the result'), 0, 0)
+  return undefined
 }
 
 /** A message marker appears once; subsequent wrapped lines keep the same inset. */

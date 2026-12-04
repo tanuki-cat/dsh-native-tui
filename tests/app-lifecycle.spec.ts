@@ -124,8 +124,21 @@ describe('TranscriptFrames', () => {
     const h = harness(true)
     expect(h.frames.render([user(1, 'hello')], [], undefined)).toBe(0)
     h.frames.schedule(true)
+    h.frames.scheduleNow()
     expect(h.renderFrame).not.toHaveBeenCalled()
     expect(h.renderer.container.render(80)).toEqual([])
+  })
+
+  it('paints a priority update now and cancels the paced frame it overtook', () => {
+    vi.useFakeTimers()
+    const h = harness()
+    h.frames.render([user(1, 'hello')], [], undefined)
+    h.frames.schedule()
+    const paced = h.renderFrame.mock.calls.length
+    h.frames.scheduleNow()
+    expect(h.renderFrame).toHaveBeenCalledTimes(paced + 1)
+    vi.advanceTimersByTime(1000)
+    expect(h.renderFrame).toHaveBeenCalledTimes(paced + 1)
   })
 
   it('keeps the wait row ticking once a second and stops on clear', () => {

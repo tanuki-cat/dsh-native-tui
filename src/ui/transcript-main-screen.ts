@@ -3,6 +3,8 @@ import { TuiMainScreen, truncateToWidth } from '@earendil-works/pi-tui'
 const sgr = /\u001B\[[0-9;]*m/gu
 const marker = /^(?:\u001B\[[0-9;]*m)*• (?:\u001B\[[0-9;]*m)*/u
 const editedSummary = /^• Edited \d+ files? /u
+/** Transient state word a live card drops once its call settles. */
+const loadingSuffix = ' · loading…'
 
 /** Defer offscreen lifecycle changes instead of clearing native terminal history. */
 export class TranscriptMainScreen extends TuiMainScreen {
@@ -35,6 +37,9 @@ export class TranscriptMainScreen extends TuiMainScreen {
       }
       if (plainBefore === plainAfter) {
         lines[index] = previousMarker + after.slice(nextMarker.length)
+      } else if (plainBefore === this.applyLineResets([truncateToWidth(after + loadingSuffix, width, '…')])[0]!.replace(sgr, '')) {
+        // Scrollback cannot be edited; the settled text waits for the next full redraw.
+        lines[index] = before.endsWith(reset) ? before.slice(0, -reset.length) : before
       } else if (before.slice(previousMarker.length).startsWith('Running ') && after.slice(nextMarker.length).startsWith('Ran ')) {
         // Scrollback cannot be edited; a normal full redraw will show the settled tense.
         const running = truncateToWidth(nextMarker + 'Running ' + after.slice(nextMarker.length + 4), width, '…')

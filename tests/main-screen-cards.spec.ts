@@ -324,6 +324,52 @@ describe.each(['bash', 'pwsh', 'run_code'])('main-screen %s execution tense', na
   })
 })
 
+describe('main-screen todo checklist', () => {
+  it.each([32, 100])('defers the offscreen loading state and repaints it after a resize at %i columns', width => {
+    for (const offscreen of [false, true]) {
+      const terminal = new FakeTerminal(width, 30)
+      const written: string[] = []
+      terminal.write = (text?: string) => { if (text !== undefined) written.push(text) }
+      const tui = new TranscriptMainScreen(terminal as never, false)
+      const palette = createPalette('dark')
+      const colored = { ...options, palette, markdown: markdownTheme(palette) }
+      const block: TranscriptBlock = { kind: 'tool', name: 'todo_write', callId: 'todo', pending: true,
+        args: JSON.stringify({ todos: [
+          { content: 'Inspect runtime and config wiring', status: 'completed' },
+          { content: 'Run targeted cargo tests', status: 'in_progress' },
+        ] }) }
+      const root = new Container()
+      root.addChild(new Text('before', 0, 0))
+      root.addChild(renderTranscriptBlock(block, colored))
+      root.addChild(new Text(offscreen ? FILLER : TRAILING, 0, 0))
+      tui.addChild(root)
+      try {
+        tui.start()
+        tui.renderNow()
+        const before = tui.captureRenderState()
+        const index = before.previousLines.findIndex(line => stripTerminalSequences(line).startsWith('• Todo write '))
+        expect(index).toBeGreaterThanOrEqual(0)
+        expect(index < before.previousViewportTop).toBe(offscreen)
+        const redraws = tui.fullRedraws
+        written.splice(0)
+        root.children[1] = renderTranscriptBlock({ ...block, pending: false }, colored)
+        tui.renderNow()
+        expect(tui.fullRedraws).toBe(redraws)
+        expect(written.join('')).not.toContain('\x1b[3J')
+        const heading = stripTerminalSequences(tui.captureRenderState().previousLines[index]!)
+        if (offscreen) expect(heading).toContain('loadin')
+        else expect(heading).not.toContain('loadin')
+        expect(stripTerminalSequences(root.children[1]!.render(width)[0]!)).not.toContain('loading…')
+        if (offscreen) {
+          Object.defineProperty(terminal, 'columns', { value: width + 1 })
+          tui.renderNow()
+          expect(stripTerminalSequences(tui.captureRenderState().previousLines[index]!)).not.toContain('loadin')
+        }
+      } finally { tui.stop() }
+    }
+  })
+})
+
 describe('main-screen stream settlement', () => {
   it.each(['reasoning', 'text'] as const)('keeps long displayed %s steps on screen when live entries are replaced', type => {
     const tui = new TuiMainScreen(new FakeTerminal(100, 30) as never, false)
@@ -471,4 +517,3 @@ describe('main-screen saturated window', () => {
     expect(redraws).toBeLessThan(10)
   })
 })
-

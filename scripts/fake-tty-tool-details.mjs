@@ -88,7 +88,7 @@ try {
       input('\x1b[B\r'); baseline = text.length; phase = 'todo'; return
     }
     if (phase === 'todo' && fresh.includes('Approval required')) {
-      checks.todoPreview = fresh.includes('todo_write 2 tasks') && fresh.includes('src/task-target.ts')
+      checks.todoPreview = fresh.includes('todo_write 0/2 steps') && fresh.includes('src/task-target.ts')
       input('\x1b[B\r'); baseline = text.length; phase = 'bash'; return
     }
     if (phase === 'bash' && fresh.includes('Approval required')) {
@@ -105,7 +105,7 @@ try {
     if (phase === 'rejected' && fresh.includes('DONE reject') && fresh.lastIndexOf('● Ready') > fresh.lastIndexOf('DONE reject')) {
       checks.rejection = !existsSync(deniedFile) && /rejected/i.test(results.get('reject') ?? '')
       checks.skillSummary = text.includes('└ Skill fixture-alpha') && text.includes('    Skill fixture-beta')
-      checks.cardSummary = text.includes('MCP fixture.lookup src/mcp-target.ts') && text.includes('    Bash printf TOOL_DETAILS_DENIED') && text.includes('    Todo write 2 tasks')
+      checks.cardSummary = text.includes('MCP fixture.lookup src/mcp-target.ts') && text.includes('    Bash printf TOOL_DETAILS_DENIED') && text.includes('    Todo write 0/2 steps · Track src/task-target.ts')
       baseline = text.length; input('DETAILSPROBE:allow\r'); phase = 'allow'; return
     }
     if (phase === 'allow' && fresh.includes('Approval required')) {

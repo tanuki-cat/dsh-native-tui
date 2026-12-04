@@ -149,13 +149,18 @@ function jobOutputTarget(record: Record<string, unknown>): string | undefined {
   return id + ' · wait' + limit
 }
 
+/**
+ * Progress and current task for a `todo_write` snapshot, matching the checklist
+ * card heading: `3/5 steps · <active or next task>`.
+ * @param record - parsed tool arguments.
+ * @returns the one-row summary, or undefined when the call carries no list.
+ */
 function todoTarget(record: Record<string, unknown>): string | undefined {
   if (!Array.isArray(record.todos)) return undefined
   const todos = record.todos.filter((todo): todo is Record<string, unknown> => todo !== null && typeof todo === 'object' && !Array.isArray(todo))
-  const active = todos.filter(todo => todo.status === 'in_progress')
   const done = todos.filter(todo => todo.status === 'completed').length
-  const current = active[0] ?? todos.find(todo => todo.status === 'pending')
-  const summary = record.todos.length === 0 ? '0 tasks · clear list' : String(record.todos.length) + ' tasks · ' + active.length + ' active · ' + done + ' done'
+  const current = todos.find(todo => todo.status === 'in_progress') ?? todos.find(todo => todo.status === 'pending')
+  const summary = todos.length === 0 ? '0 steps · cleared' : String(done) + '/' + String(todos.length) + ' steps'
   const target = current === undefined ? undefined : lineArgument(current, 'content')
   return summary + (target === undefined ? '' : ' · ' + target)
 }
@@ -164,7 +169,7 @@ function todoTarget(record: Record<string, unknown>): string | undefined {
  * Compact row for one sub-call a `run_code` program dispatched: the tool name
  * followed by what it worked on. File tools name the path (`read src/a.ts`),
  * shells show the actual command, MCP tools show server.method and target,
- * and todo_write shows task counts and the active or next task.
+ * and todo_write shows the checklist progress and the active or next task.
  * @param name - sub-call tool name.
  * @param args - sub-call arguments, a JSON string or already-serialized object.
  * @returns one row; the bare tool name when no target applies.

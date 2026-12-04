@@ -51,11 +51,11 @@ describe('action summaries', () => {
     expect(ptcCallLine('mcp__idea__analyze_calls', '{"symbolFqn":"a.B.run"}')).toBe('mcp idea.analyze_calls a.B.run')
     expect(ptcCallLine('mcp__idea__execute_terminal_command', '{"command":"pnpm test"}')).toBe('mcp idea.execute_terminal_command pnpm test')
   })
-  it('shows todo counts and the active task without inventing a target file', () => {
+  it('shows todo progress and the active task without inventing a target file', () => {
     expect(ptcCallLine('todo_write', JSON.stringify({ todos: [
       { content: 'Read src/a.ts', status: 'completed' },
       { content: 'Edit src/b.ts', status: 'in_progress' },
       { content: 'Run tests', status: 'pending' },
-    ] }))).toBe('todo_write 3 tasks · 1 active · 1 done · Edit src/b.ts')
+    ] }))).toBe('todo_write 1/3 steps · Edit src/b.ts')
   })
 })
