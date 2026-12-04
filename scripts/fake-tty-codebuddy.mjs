@@ -36,7 +36,7 @@ const seen = { start: false, status: false, doctor: false }
 let finished = false
 const tick = setInterval(() => {
   const text = strip(out)
-  if (!seen.start && text.includes('enter send')) {
+  if (!seen.start && text.includes('● Ready')) {
     seen.start = true
     try { child.stdin.write('/codebuddy status\r') } catch {}
   }

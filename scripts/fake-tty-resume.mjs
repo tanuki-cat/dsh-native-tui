@@ -12,7 +12,7 @@ let phase = 0
 let resumeId
 const tick = setInterval(() => {
   const text = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-  if (phase === 0 && text.includes('enter send')) {
+  if (phase === 0 && text.includes('● Ready')) {
     phase = 1
     try { child.stdin.write('/new\r') } catch {}
   } else if (phase === 1 && text.includes('Switched to')) {

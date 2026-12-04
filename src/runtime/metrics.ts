@@ -260,6 +260,14 @@ export interface SessionMetrics {
   readonly tokensPerSecond?: number
   readonly totalTokens: number
   /**
+   * Prompt-side tokens the session billed: input, cache reads and cache writes.
+   * The status row prints this half beside {@link outputTokens}, so the split
+   * between what was sent and what was received stays visible.
+   */
+  readonly promptTokens: number
+  /** Output tokens the session generated. */
+  readonly outputTokens: number
+  /**
    * Cache-hit share of prompt-side input, formatted as the Web chat formats it;
    * absent when the session billed no prompt input.
    */
@@ -619,6 +627,8 @@ function finalizeMetrics(
     steps: stats?.steps ?? state.steps,
     ...(tokensPerSecond === undefined ? {} : { tokensPerSecond }),
     totalTokens,
+    promptTokens,
+    outputTokens: buckets.output,
     ...(cacheHit === undefined ? {} : { cacheHit }),
     ...(pressure === undefined ? {} : {
       contextPercent: pressure.percent,
@@ -776,6 +786,43 @@ function formatContext(metrics: SessionMetrics): string {
     + formatTokenCount(estimate) + ' / ' + formatTokenCount(window) + trigger + ')'
 }
 
+/**
+ * Occupancy text for the status row: the share, then the estimate over the
+ * window it divides by.
+ *
+ * The compact form names the same figures without their labels. It is what a
+ * narrow row falls back to before the field is dropped entirely, so a window
+ * that still has room for a few columns keeps saying what the percentage is a
+ * percentage of.
+ * @param metrics - folded session metrics.
+ * @returns the full and compact labels, or undefined with no measured share.
+ */
+export function formatContextSegment(metrics: SessionMetrics): { readonly text: string; readonly compact: string } | undefined {
+  const percent = metrics.contextPercent
+  if (percent === undefined) return undefined
+  const estimate = metrics.contextEstimateTokens
+  const window = metrics.contextWindowTokens
+  if (estimate === undefined || window === undefined) {
+    return { text: 'Context ' + String(percent) + '%', compact: String(percent) + '%' }
+  }
+  const figures = ' (' + formatTokenCount(estimate) + '/' + formatTokenCount(window) + ')'
+  return { text: 'Context ' + String(percent) + '%' + figures, compact: String(percent) + '%' + figures }
+}
+
+/**
+ * Prompt and output tokens as one segment, each half only when it was billed.
+ * @param metrics - folded session metrics.
+ * @returns the `↑prompt ↓output` label, or undefined when nothing was billed.
+ */
+export function formatTokenSplit(metrics: SessionMetrics): string | undefined {
+  const prompt = metrics.promptTokens
+  const output = metrics.outputTokens
+  const parts: string[] = []
+  if (prompt !== undefined && prompt > 0) parts.push('↑' + formatTokenCount(prompt))
+  if (output !== undefined && output > 0) parts.push('↓' + formatTokenCount(output))
+  return parts.length === 0 ? undefined : parts.join(' ')
+}
+
 /** One composition bucket as `/context` prints it. */
 export interface ContextBreakdownRow {
   /** Which bucket this row is, for the palette's per-bucket color role. */
@@ -799,23 +846,31 @@ export interface ContextComposition {
    * printed composition shares; empty for an empty surface.
    */
   readonly bar: string
+  /** Heuristic tokens across every bucket, as the legend's total line states it. */
+  readonly totalTokens: number
+  /** Shares the bar and the dot matrix were apportioned from. */
+  readonly shares: ContextCompositionShares
 }
 
-/** Cells in the bar: enough resolution for the composition, short enough for a narrow terminal. */
+/** Cells in the bar at the reference width: enough resolution for the composition. */
 const BAR_CELLS = 40
 
+/** Floor for a narrow terminal, so the bar still shows the composition shape. */
+const BAR_MIN_CELLS = 20
+
 /**
- * The one glyph every bucket is drawn with.
+ * The one glyph every filled cell is drawn with.
  *
  * Colour, not shape, separates the buckets — the same choice the Web panel makes
- * with its three tinted bar segments. Distinct block glyphs would also work, but
- * a legend row then has to repeat its own shape, and no choice of three block
- * characters reads clearly at one-cell widths on every font.
+ * with its tinted segments, and the glyph the reference panel paints. Distinct
+ * shapes would also work, but a legend row then has to repeat its own shape, and
+ * no choice of three block characters reads clearly at one-cell widths on every
+ * font.
  */
-const BAR_FILL = '█'
+export const CONTEXT_FILL_GLYPH = '●'
 
 /** Glyph for the part of the window the context has not used. */
-const BAR_TRACK_GLYPH = '░'
+export const CONTEXT_FREE_GLYPH = '░'
 
 /**
  * Render the bar the Web panel draws under its headline.
@@ -835,21 +890,24 @@ const BAR_TRACK_GLYPH = '░'
  * @param shares - tenths-of-a-percent shares from {@link contextCompositionShares}.
  * @param percent - whole-percent occupancy of the window.
  * @param tint - colours one bucket's cells; identity for a plain report.
+ * @param cells - track length in cells; defaults to the reference width.
  * @returns one row of block characters; empty for an empty composition.
  */
 export function contextCompositionBar(
   shares: ContextCompositionShares,
   percent: number,
   tint: (bucket: 'system' | 'tools' | 'messages') => (text: string) => string = () => (text: string) => text,
+  cells: number = BAR_CELLS,
 ): string {
   const weights = [shares.system, shares.tools, shares.messages]
   if (weights.every(weight => weight <= 0)) return ''
+  const span = Math.max(1, Math.floor(Number.isFinite(cells) ? cells : BAR_CELLS))
   const occupancy = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0
-  if (occupancy <= 0) return tint('system')(BAR_TRACK_GLYPH.repeat(BAR_CELLS))
+  if (occupancy <= 0) return tint('system')(CONTEXT_FREE_GLYPH.repeat(span))
   // A window that any usage at all was measured in must not render as an empty
   // track: one cell is the smallest thing this display can say.
-  const filled = Math.min(BAR_CELLS, Math.max(1, Math.round(occupancy / 100 * BAR_CELLS)))
-  const cells = apportion(weights, filled)
+  const filled = Math.min(span, Math.max(1, Math.round(occupancy / 100 * span)))
+  const runs = apportion(weights, filled)
   // Give every non-empty bucket at least one cell, taking it from the largest
   // bucket that still has a spare, so no legend row points at a missing colour.
   const present = weights
@@ -857,19 +915,87 @@ export function contextCompositionBar(
     .filter(entry => entry.weight > 0)
     .sort((left, right) => right.weight - left.weight || left.index - right.index)
   for (const entry of present) {
-    if ((cells[entry.index] ?? 0) > 0) continue
-    const donor = present.find(candidate => (cells[candidate.index] ?? 0) > 1)
+    if ((runs[entry.index] ?? 0) > 0) continue
+    const donor = present.find(candidate => (runs[candidate.index] ?? 0) > 1)
     if (donor === undefined) break
-    cells[donor.index] = (cells[donor.index] ?? 0) - 1
-    cells[entry.index] = 1
+    runs[donor.index] = (runs[donor.index] ?? 0) - 1
+    runs[entry.index] = 1
   }
-  const segments = cells
-    .map((width, index) => (width > 0 ? tint(COMPOSITION_BUCKETS[index] ?? 'system')(BAR_FILL.repeat(width)) : ''))
+  const segments = runs
+    .map((width, index) => (width > 0 ? tint(COMPOSITION_BUCKETS[index] ?? 'system')(CONTEXT_FILL_GLYPH.repeat(width)) : ''))
     .join('')
   // The minimum-cell rule conserves the total, and apportionment itself can only
   // lose a cell to rounding, so the track is measured from the real total.
-  const used = Math.max(filled, cells.reduce((sum, value) => sum + value, 0))
-  return segments + tint('system')(BAR_TRACK_GLYPH.repeat(Math.max(0, BAR_CELLS - used)))
+  const used = Math.max(filled, runs.reduce((sum, value) => sum + value, 0))
+  return segments + tint('system')(CONTEXT_FREE_GLYPH.repeat(Math.max(0, span - used)))
+}
+
+/**
+ * Paint the same composition as a dot matrix instead of one long track.
+ *
+ * The reference panel draws the window as a block of cells rather than a single
+ * line: a 30% occupancy over one row of forty is ten dots, while over a 40x12
+ * matrix it is 144, so the composition's proportions are legible instead of
+ * implied. Each row is one line of the panel, and the matrix is filled in
+ * reading order, so the used share stays a solid block at the top.
+ * @param shares - tenths-of-a-percent shares from {@link contextCompositionShares}.
+ * @param percent - whole-percent occupancy of the window.
+ * @param tint - colours one bucket's cells; identity for a plain report.
+ * @param columns - cells per row.
+ * @param rows - rows in the matrix.
+ * @returns one string per row; empty for an empty composition.
+ */
+export function contextCompositionGrid(
+  shares: ContextCompositionShares,
+  percent: number,
+  tint: (bucket: 'system' | 'tools' | 'messages') => (text: string) => string = () => (text: string) => text,
+  columns: number = BAR_CELLS,
+  rows = 1,
+): string[] {
+  const weights = [shares.system, shares.tools, shares.messages]
+  if (weights.every(weight => weight <= 0)) return []
+  const span = Math.max(1, Math.floor(Number.isFinite(columns) ? columns : BAR_CELLS))
+  const height = Math.max(1, Math.floor(Number.isFinite(rows) ? rows : 1))
+  const total = span * height
+  const occupancy = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0
+  const filled = occupancy <= 0 ? 0 : Math.min(total, Math.max(1, Math.round(occupancy / 100 * total)))
+  const runs = apportion(weights, filled)
+  // Same minimum-cell rule as the single-row track: a bucket with a share keeps
+  // one cell so its legend row never points at a colour the matrix omits.
+  const present = weights
+    .map((weight, index) => ({ index, weight }))
+    .filter(entry => entry.weight > 0)
+    .sort((left, right) => right.weight - left.weight || left.index - right.index)
+  for (const entry of present) {
+    if ((runs[entry.index] ?? 0) > 0) continue
+    const donor = present.find(candidate => (runs[candidate.index] ?? 0) > 1)
+    if (donor === undefined) break
+    runs[donor.index] = (runs[donor.index] ?? 0) - 1
+    runs[entry.index] = 1
+  }
+  // The used share is a contiguous block in bucket order, so each row is the slice
+  // of it that starts at this row's offset. Painting per run rather than per cell
+  // keeps one escape sequence around a whole run instead of around every glyph.
+  const free = tint('system')(CONTEXT_FREE_GLYPH.repeat(span))
+  return Array.from({ length: height }, (_unused, row) => {
+    const start = row * span
+    const end = start + span
+    let painted = ''
+    let cursor = 0
+    for (const [index, width] of runs.entries()) {
+      const runStart = cursor
+      const runEnd = cursor + width
+      cursor = runEnd
+      const from = Math.max(start, runStart)
+      const to = Math.min(end, runEnd)
+      if (to <= from) continue
+      const bucket = COMPOSITION_BUCKETS[index] ?? 'system'
+      painted += tint(bucket)(CONTEXT_FILL_GLYPH.repeat(to - from))
+    }
+    const used = Math.max(0, Math.min(span, filled - start))
+    const gap = used >= span ? '' : tint('system')(CONTEXT_FREE_GLYPH.repeat(span - used))
+    return painted + gap
+  })
 }
 
 /** Bucket keys, in bar-segment order, matching the palette's per-bucket color role. */
@@ -889,22 +1015,42 @@ export function contextComposition(
   breakdown: ContextBreakdown,
   percent: number,
   tint?: (bucket: 'system' | 'tools' | 'messages') => (text: string) => string,
+  cells: number = BAR_CELLS,
 ): ContextComposition {
   const values = [breakdown.systemTokens, breakdown.toolsTokens, breakdown.messageTokens]
   const total = values.reduce((sum, value) => sum + value, 0)
-  if (total === 0) return { rows: [], bar: '' }
+  if (total === 0) return { rows: [], bar: '', totalTokens: 0, shares: { system: 0, tools: 0, messages: 0 } }
   const shares = contextCompositionShares(breakdown)
   const percents = [shares.system, shares.tools, shares.messages]
   return {
     rows: values.map((tokens, index) => ({
       bucket: COMPOSITION_BUCKETS[index] ?? 'system',
       label: COMPOSITION_LABELS[index] ?? '',
-      glyph: BAR_FILL,
+      glyph: CONTEXT_FILL_GLYPH,
       tokens,
       tenths: percents[index] ?? 0,
     })),
-    bar: contextCompositionBar(shares, percent, tint),
+    bar: contextCompositionBar(shares, percent, tint, cells),
+    totalTokens: total,
+    shares,
   }
+}
+
+/**
+ * Track length that fits a terminal, so the bar never wraps into a second row.
+ *
+ * The reference panel draws a fixed forty cells beside its legend. A narrower
+ * terminal keeps the bar whole by shortening the track instead of letting the
+ * wrapper break it, and a wide one still stops at the reference length rather
+ * than stretching the composition out of proportion.
+ * @param columns - usable terminal columns, or undefined when unmeasured.
+ * @param reserved - cells the caller keeps for whatever it prints beside the bar.
+ * @returns the track length in cells.
+ */
+export function contextBarCells(columns: number | undefined, reserved = 0): number {
+  if (columns === undefined || !Number.isFinite(columns)) return BAR_CELLS
+  const room = Math.floor(columns) - Math.max(0, Math.floor(reserved))
+  return Math.max(BAR_MIN_CELLS, Math.min(BAR_CELLS, room))
 }
 
 /**
@@ -918,13 +1064,21 @@ export function formatTokensPerSecond(tps: number): string {
   return clamped >= 10 ? String(Math.round(clamped)) : String(Math.round(clamped * 10) / 10)
 }
 
-/** Render the compact metrics segment for the status bar. */
+/**
+ * Render the whole metric row as one text line.
+ *
+ * The status row builds its fields from the typed reading instead, so it can
+ * colour, abbreviate and drop each one on its own; this line is the plain
+ * single-string form for callers that print the metrics verbatim.
+ * @param metrics - folded session metrics.
+ * @returns the usage fields and the context field joined by ` · `.
+ */
 export function formatSessionMetrics(metrics: SessionMetrics): string {
   return [
     String(metrics.turns) + ' turns',
     String(metrics.steps) + ' steps',
     metrics.tokensPerSecond === undefined ? '— tok/s' : formatTokensPerSecond(metrics.tokensPerSecond) + ' tok/s',
-    formatTokenCount(metrics.totalTokens) + ' tok',
+    formatTokenSplit(metrics) ?? '— tok',
     'cache ' + (metrics.cacheHit === undefined ? '—' : metrics.cacheHit + '%'),
     formatContext(metrics),
   ].join('  ·  ')

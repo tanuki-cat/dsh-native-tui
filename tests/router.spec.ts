@@ -70,6 +70,8 @@ function harness(options: { readonly hostResult?: unknown; readonly skills?: rea
         turns: 1,
         steps: 2,
         totalTokens: 71_000,
+        promptTokens: 70_000,
+        outputTokens: 1_000,
         contextPercent: 6,
         contextEstimateTokens: 61_100,
         contextWindowTokens: 1_000_000,
@@ -195,7 +197,7 @@ describe('command router', () => {
     await runCommandLine('/context', h.deps)
     expect(h.notices).toHaveLength(1)
     expect(h.notices[0]?.tone).toBe('info')
-    expect(h.notices[0]?.text).toContain('Context used: 6%')
+    expect(h.notices[0]?.text).toContain('(6%)')
     expect(h.notices[0]?.text).toContain('system prompt')
     expect(h.notices[0]?.text).toContain('tool definitions')
     expect(h.notices[0]?.text).toContain('messages')

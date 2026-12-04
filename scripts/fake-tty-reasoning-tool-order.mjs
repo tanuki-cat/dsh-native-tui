@@ -158,7 +158,7 @@ const tick = setInterval(() => {
     // Reject leads the approval list; one step down selects Allow once.
     try { child.stdin.write('\x1b[B\r') } catch {}
   }
-  if (phase === 'editor' && text.includes('enter send')) {
+  if (phase === 'editor' && text.includes('● Ready')) {
     phase = 'model'
     try { child.stdin.write('/model mock/mock-model\r') } catch {}
   }

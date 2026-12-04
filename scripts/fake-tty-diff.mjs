@@ -10,7 +10,7 @@ child.stderr.on('data', d => { err += String(d) })
 let sent = false
 const tick = setInterval(() => {
   const text = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-  if (!sent && text.includes('enter send')) {
+  if (!sent && text.includes('● Ready')) {
     sent = true
     try { child.stdin.write('/diff\r') } catch {}
   } else if (sent && text.includes('No file diffs')) {

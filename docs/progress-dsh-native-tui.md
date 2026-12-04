@@ -473,3 +473,39 @@ docs/design-task-feature-dsh-native-tui-host-native.md
 - 三个移植项：`/mcp list` 用 `plugin row` 标注由 `mcp-manager/server` 行声明、无 settings 条目的服务，`/mcp remove` 对这类服务指向 profile patch；`turnFailureText` 识别新失败码 `INVALID_TOOL_ARGUMENTS`；`/model` 选型成功后在 `isModelInCatalog` 报告目录外时给非阻塞 warning。子代理默认模型无需代码，`/settings host` 的通用编辑器已覆盖 `subagent-model-selection-settings`。
 - 验证：`pnpm check` 通过（144 个测试文件 / 2,123 项测试、类型检查、构建，新增 11 项测试）；`registry-install-smoke.mjs` 以纯 registry 安装的 `0.2.3-alpha.3` 通过并解析到 Loader `1.2.0-alpha.2`；`upgrade-core-e2e.mjs` 用实际 `.tgz` 在四套独立 `DSH_HOME` 下 `PASS`（standard / ptc / cordis 含工具往返与同版本恢复，minimal 按预期间歇）；`rc1-capabilities-e2e.mjs` `PASS`（`=0` 关闭、`=1` 时原生与 PTC 均完成 3 操作补丁并落盘）；`fake-tty-tool-details.mjs` 与 `fake-tty-interaction-modes.mjs` `RESULT PASS`；`--dump-config` 断言 `timeoutMs: 30000`、`tool-registry-*` 行存在、无 `tool-cordis/host`、`applyPatch` 只在三套预设。[升级与移植方案](design-task-upgrade-dsh-0-2-3-alpha-3.md#实施记录)
 - 未覆盖：真实模型下的 `/changes` 卡片（探针所在 home 无改动历史）、`/plugins update` 本地往返、真实 MCP 会话失效重连、alpha.2 会话副本跨版本恢复。
+
+## 2026-12-04 · 状态行字段字形与 token 拆分
+
+- 主状态行按参考图重排为「字段 + 单格宽字形」：`✦` 模型、`⌂` 目录、`⎇` 分支、`●`/`◐` 空闲/运行、`▤` 上下文、`↑`/`↓` 提示与生成 token、`◍` cache、`⧗` 速率、`◈` preset。字形全部取自单格宽符号（`visibleWidth` 断言为 1），不使用参考图里的 emoji：`🌿`/`🟢`/`⚡` 等在终端占两格，会把固定行高的状态块顶歪。
+- 上下文改为 `Context 31% (324K/1M)`，与参考图一致地把占比和窗口写在一起；紧凑态保留窗口只去掉标签（`▤ 31% (324K/1M)`），此前紧凑态会连窗口一起丢掉。token 用量由单一 `tok` 拆成 `↑prompt ↓output`，`SessionMetrics` 新增必填的 `promptTokens` / `outputTokens`，`formatSessionMetrics` 同步改用同一拆分。
+- 移除 `splitSessionMetrics` / `splitContextLine`：状态行现在直接读 `SessionMetrics` 逐字段着色与缩写，不再把格式化好的整行按 `  ·  ` 反解，`formatSessionMetrics` 退回为给非状态行调用方的纯文本形式。字段顺序调整为上下文 → token 拆分 → cache → 速率 → turns/steps → preset，turns/steps 排在最后并提高隐藏优先级，因为它们描述会话而不是下一次请求；紧凑态不再把 `steps` 缩成 `s`（会读成「秒」）。
+- 验证：`tsc --noEmit`、`vitest run`（144 文件 / 2,133 项）、`tsc -p tsconfig.build.json` 全部通过。真实 Host 探针：`fake-tty-statusline.mjs` 四组 PASS（160/60 列 × main-screen/fullscreen），实际帧为 `✦ mock/deepseek/deepseek-v4.1-flash · ⌂ workspace · ● Ready · ▤ Context 19% (24K/128K) · ↑24K ↓12 · ◍ cache 0% · ⧗ 2400 tok/s · 1 turns · 1 steps · minimal`；`fake-tty-git-branch.mjs` PASS（仓库内 `⎇ probe-branch`，仓库外无该字形）；`fake-tty-context.mjs` 六组 PASS。`fake-tty-chrome-trace.mjs` 的状态行定位正则同步接受字形前缀，否则探针读不到状态行。
+
+## 2026-12-04 · 状态行拆成两行并居中
+
+- 主状态行由一行拆成两行、逐行居中：第一行说明会话在哪里、在做什么（`✦ model effort · ⌂ workspace · ⎇ branch · ● Ready`），第二行说明已经花掉多少（`▤ Context 42% (420K/1M) · ↑prompt ↓output · ◍ cache 99% · ⧗ tok/s · turns/steps · ◈ preset`），第三行仍是模式/权限/快捷键。字段用新增的 `StatusSegment.row` 指定行号，`StatusBar` 增加 `lines` 与 `align` 两个构造选项。
+- 居中只加左侧空格，且加在第一个转义序列之前，所以着色行不会被重写；有富余列宽时才补空格，行本身占满时原样输出，行高不随内容增减变化。`lines` 指定的行即使没有字段也会渲染空行——状态块是固定高度布局，多一行或少一行会把上方的 transcript 顶动。
+- 去重包装 `createStatusRows` 的比较增加 `row`，否则同一字段换行不会被识别为变化。
+- 验证：`tsc --noEmit`、`vitest run`（144 文件 / 2,137 项，新增 4 项 `StatusBar` 布局测试：行号分派、空行保留、逐行居中与超宽截断、着色行居中不移动转义序列、默认左对齐单行）、`tsc -p tsconfig.build.json` 全部通过。真实 Host 探针：`fake-tty-statusline.mjs` 四组 PASS，新增断言校验居中偏移量与 `frame.indent`；`fake-tty-git-branch.mjs`、`fake-tty-context.mjs` 六组、`fake-tty-image-input.mjs` 六组均 PASS。`fake-tty-chrome-trace.mjs` 增加 `usage` 与 `indent` 字段，行内容 `trim()` 后记录，缩进单列。
+- 未覆盖：`fake-tty-interaction-modes.mjs`、`fake-tty-write-update-diff.mjs` 的 `ptc` 组在本机失败，原因是 `sandbox-exec: sandbox_apply: Operation not permitted`（本机沙箱不可用），已用干净基线复现，与本次改动无关。
+
+## 2026-12-04 · 模式与权限并入用量行、移除快捷键行
+
+- 交互模式与原生权限从独立的第三行移到用量行末尾（`… · ◈ ptc · off · permission workspace-write`），快捷键提示（`enter send` / `shift+tab think` / `/help` / `ctrl+d exit`）整行删除，键位改由 `/help` 记录。输入框下方因此回到两行居中。
+- 两者丢弃优先级设为 1（与上下文同级，最晚被丢弃）：窄屏先丢 provider、上下文标签、分支字形、turns/steps、token 拆分与 cache/速率，模式与权限留到最后，因为它们决定当前会话能否直接改文件。
+- 结构性删除：`StatusRows` 不再有 `footer`，`createStatusRows` 只去重 `header` 与 `status`，`TerminalSurface` 与布局树去掉 footer 组件，`app.ts` 的调色板刷新不再 `footer.invalidate()`。
+- 探针适配：`fake-tty-chrome-trace.mjs` 去掉 `footer` 字段，只记录 `status` / `usage` / `indent`；`fake-tty-statusline.mjs` 改为在 `usage` 行断言模式与权限、并新增「快捷键提示不再出现」的反向断言。
+- 大量探针以 `enter send` 作为「应用就绪」的启动哨兵，该文本已随本改动消失，统一替换为 `● Ready`（111 个脚本，116 处）。
+- 验证：`tsc --noEmit`、`vitest run`（144 文件 / 2,137 项）、`tsc -p tsconfig.build.json` 全部通过。真实 Host 探针：`fake-tty-statusline.mjs` 四组 PASS，实际帧 `usage` 为 `▤ Context 19% (24K/128K) · ↑24K ↓12 · ◍ cache 0% · ⧗ 4000 tok/s · 1 turns · 1 steps · ◈ minimal · off · permission workspace-write`；`fake-tty-git-branch.mjs`、`fake-tty-context.mjs` 六组、`fake-tty-image-input.mjs` 六组 PASS。
+- 未覆盖：`fake-tty-interaction-modes.mjs` 的 `offShell` 检查与 `fake-tty-write-update-diff.mjs` 的 `ptc` 组仍因本机 `sandbox-exec: sandbox_apply: Operation not permitted` 失败，已用干净基线复现；`fake-tty-layout.mjs` 需要预置 `/tmp/dsh-layout-probe` profile，未运行；`edit-group`、`tool-keywords` 等探针存在既有的间歇性失败。
+
+## 2026-12-04 · `/context` 改为参考面板布局
+
+- 参考图是「左侧窗口点阵 + 右侧图例并排」的面板，不是一行 40 格的条形。`/context` 重排为：标题 `Context Usage` → 点阵与图例并排（左列逐行绘制，右列依次是 `provider/model · 用量/窗口 tokens (占比)`、`Auto-compact at N% of the window (tokens) · route`、`To override, run /context threshold <percent>`、`Token usage by category` 与四个图例行）→ 口径说明。图例四行为 `● system prompt` / `● tool definitions` / `● messages` / `○ Free space`。
+- 占比口径由「占构成」改为「占窗口」：图例各项与剩余空间都以模型窗口为分母，合计 100%，与参考图一致；这样分类占比与标题行的占用率相加为整窗，不会再出现「分类合计 100% 但占用 25%」的两种分母。窗口未知时退回构成占比（`formatSharePercent`），因为没有诚实的第二分母。
+- 点阵按阅读顺序填充，占用部分按分类着色、剩余部分为 `░`，形状随图例行数变化（图例几行就画几行）。绘制按 run 而非逐格上色：一个分类连续的一段只包一层转义序列，否则每格一组 ANSI，颜色对不齐也白白放大输出。
+- 窄终端改为上下堆叠：矩阵宽度小于 16 列时点阵独占整行（8 行），图例整体下移，避免两栏都挤成不可读的窄条。宽度来自 `CommandContext.tui.terminal.columns`，并预留 4 列给 notice 的 `i ` 前缀与两格缩进；`contextBarCells` 把 40 格上限与 20 格下限夹住，超宽终端不会把点阵拉变形。
+- 图例的标签列与数字列都定宽填充（冒号贴住标签、填充在冒号之后），百分比列因此对齐成表；此前各行自由排版，读者要逐行重读才能比较。百分比保留一位小数（`0.1%` 不会读成 0），压缩触发点保留两位（`50.85%` 不会与 `50.848` 混淆）。
+- 结构化数据补两处：`ContextComposition` 增加 `totalTokens` 与 `shares`（点阵与说明行直接复用同一次分派结果，不再二次计算），`ContextReportData` 增加可选 `route`，由 `contextCommand` 从 `modelSelection.current` 填入，富渲染组件再把它传给报告。
+- 验证：`tsc --noEmit`、`vitest run`（144 文件 / 2,145 项）、`tsc -p tsconfig.build.json` 全部通过。新增 `contextCompositionGrid` / `contextBarCells` 的四项单测，`context-command.spec.ts` 与 `context-render.spec.ts` 按新布局重写（含并排与堆叠两种排版的断言）。真实 Host 探针 `fake-tty-context.mjs` 六组 PASS（100 列 dark、50 列 light、80 列 plain × main-screen/fullscreen），实际帧左列为 40 格点阵、右列图例为 `● system prompt:  843 tokens (0.7%)` / `● tool definitions: 22.9K tokens (17.9%)` / `● messages: 259 tokens (0.2%)` / `○ Free space: 104K tokens (81%)`。
+- 未覆盖：与状态行相同的沙箱限制（`sandbox-exec` 不可用）仍影响 `fake-tty-interaction-modes.mjs` 的 `offShell` 与 `fake-tty-write-update-diff.mjs` 的 `ptc` 组。

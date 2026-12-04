@@ -10,10 +10,26 @@ export interface StatusSegment {
   readonly text: string
   readonly compact?: string
   readonly priority?: number
+  /** Which line of a multi-line row this field belongs to; defaults to the first. */
+  readonly row?: number
 }
 
 export interface StatusBarTarget {
   setSegments(segments: readonly StatusSegment[]): void
+}
+
+/** Layout a status row keeps for the lifetime of the terminal. */
+export interface StatusBarOptions {
+  /**
+   * Lines the row occupies.
+   *
+   * A configured line always renders, even when no field names it: the block
+   * sits above the prompt in a fixed-height layout, and a row that appeared or
+   * vanished between repaints would shift everything drawn above it.
+   */
+  readonly lines?: number
+  /** Center each line in the terminal width instead of starting at column 0. */
+  readonly align?: 'left' | 'center'
 }
 
 /** A fixed-height status row that reflows its fields on every terminal resize. */
@@ -22,8 +38,16 @@ export class StatusBar implements Component, StatusBarTarget {
   private lastWidth = -1
   private lastSep: string | undefined
   private cachedLines: string[] | undefined
+  private readonly lines: number
+  private readonly align: 'left' | 'center'
 
-  constructor(private readonly separator: string | (() => string)) {}
+  constructor(
+    private readonly separator: string | (() => string),
+    options: StatusBarOptions = {},
+  ) {
+    this.lines = Math.max(1, Math.trunc(options.lines ?? 1))
+    this.align = options.align ?? 'left'
+  }
 
   setSegments(segments: readonly StatusSegment[]): void {
     this.segments = segments
@@ -42,10 +66,19 @@ export class StatusBar implements Component, StatusBarTarget {
     if (width <= 0) {
       this.lastWidth = width
       this.lastSep = sep
-      this.cachedLines = ['']
+      this.cachedLines = Array.from({ length: this.lines }, () => '')
       return this.cachedLines
     }
-    const fields = this.segments.filter(segment => visibleWidth(segment.text) > 0).map(segment => ({ ...segment }))
+    this.lastWidth = width
+    this.lastSep = sep
+    this.cachedLines = Array.from({ length: this.lines }, (_unused, index) =>
+      this.fit(this.segments.filter(segment => (segment.row ?? 0) === index), width, sep))
+    return this.cachedLines
+  }
+
+  /** Shrink one line's fields until it fits, then place it at the configured alignment. */
+  private fit(segments: readonly StatusSegment[], width: number, sep: string): string {
+    const fields = segments.filter(segment => visibleWidth(segment.text) > 0).map(segment => ({ ...segment }))
     const join = (): string => fields.map(field => field.text).join(sep)
     const order = [...fields].sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0))
     for (const field of order) {
@@ -64,9 +97,11 @@ export class StatusBar implements Component, StatusBarTarget {
       if (available < 1) break
       widest.text = truncate(widest.text, available)
     }
-    this.lastWidth = width
-    this.lastSep = sep
-    this.cachedLines = [truncate(join(), width)]
-    return this.cachedLines
+    const line = truncate(join(), width)
+    if (this.align === 'left') return line
+    // The padding sits outside the escape sequences, so the styled run keeps its
+    // bytes and only its starting column moves.
+    const pad = Math.floor((width - visibleWidth(line)) / 2)
+    return pad > 0 ? ' '.repeat(pad) + line : line
   }
 }

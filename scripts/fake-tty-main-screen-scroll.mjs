@@ -127,7 +127,7 @@ let exitSent = false
 child.stdout.on('data', data => {
   out += String(data)
   const text = strip(out)
-  if (!prompted && text.includes('enter send')) {
+  if (!prompted && text.includes('● Ready')) {
     promptMarkerSeen = text.includes('› ')
     prompted = true
     child.stdin.write('ctx' + String.fromCharCode(13))

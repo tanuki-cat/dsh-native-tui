@@ -9,13 +9,18 @@ import type { TranscriptBlock } from '../src/ui/transcript.js'
 import type { ContextBreakdown, SessionMetrics } from '../src/runtime/metrics.js'
 
 const metrics = (): SessionMetrics => ({ turns: 3, steps: 5, totalTokens: 71000,
+  promptTokens: 70_000, outputTokens: 1_000,
   contextPercent: 25, contextEstimateTokens: 261613, contextWindowTokens: 1000000, contextCompactPercent: 80 })
 const breakdown = (): ContextBreakdown => ({ systemTokens: 50331, toolsTokens: 628, messageTokens: 210654, rebuilt: 'out-of-scale' })
+
+/** Every legend row, in the order the panel prints them. */
+const LEGEND_LABELS = ['system prompt', 'tool definitions', 'messages', 'Free space']
 
 function harness(theme: 'dark' | 'light' | 'plain' = 'dark', figures = { metrics: metrics(), breakdown: breakdown() as ContextBreakdown | undefined }) {
   const palette = createPalette(theme)
   const notices: TranscriptBlock[] = []
-  const ctx = { palette, readContext: () => figures,
+  const ctx = { palette, readContext: () => figures, modelSelection: { current: { provider: 'mock', model: 'context-model' } },
+    tui: { terminal: { columns: 100 } },
     notice: (tone: 'info', text: string, contextReport?: ContextReportData) => {
       notices.push({ kind: 'notice', tone, text, seq: 1, ...(contextReport === undefined ? {} : { contextReport }) })
     },
@@ -29,22 +34,26 @@ function harness(theme: 'dark' | 'light' | 'plain' = 'dark', figures = { metrics
 describe('context command final rendering', () => {
   it.each(['dark', 'light', 'plain'] as const)('retains bucket colors and occupancy through the %s notice pipeline', theme => {
     const h = harness(theme), rows = h.render()
-    const bar = rows.find(row => stripTerminalSequences(row).trim().startsWith('█'))!
-    expect(bar).toContain(h.palette.contextBucket('system')('██'))
-    expect(bar).toContain(h.palette.contextBucket('tools')('█'))
-    expect(bar).toContain(h.palette.contextBucket('messages')('███████'))
+    // The matrix is the block of cell rows above the legend; its runs repeat the
+    // hue every legend row claims, so colour pairs each bucket with its cells.
+    const matrix = rows.filter(row => /[●░]{8,}/u.test(stripTerminalSequences(row)) && !LEGEND_LABELS.some(label => row.includes(label)))
+    expect(matrix.length).toBeGreaterThan(0)
+    // A bucket owns a run of cells and is painted as one span, so the run is
+    // matched by the bucket's own colour rather than by a single glyph.
+    for (const bucket of ['system', 'tools', 'messages'] as const) {
+      const open = h.palette.contextBucket(bucket)('●')
+      expect(matrix.join('')).toContain(open.slice(0, open.indexOf('●')))
+    }
     for (const [bucket, label] of [['system', 'system prompt'], ['tools', 'tool definitions'], ['messages', 'messages']] as const) {
-      const row = rows.find(row => row.includes(label))!
-      expect(row).toContain(h.palette.contextBucket(bucket)('█'))
+      const row = rows.find(candidate => candidate.includes(label))!
+      expect(row).toContain(h.palette.contextBucket(bucket)('●'))
     }
     const plain = rows.map(stripTerminalSequences).join('\n')
-    expect(plain).toContain('Context used: 25%  ·  ~262K / 1M')
-    expect(plain).toContain('19.2%')
-    expect(plain).toContain('0.3%')
-    expect(plain).toContain('80.5%')
-    const cells = stripTerminalSequences(bar).trim()
-    expect(cells).toHaveLength(40)
-    expect([...cells].filter(cell => cell === '█')).toHaveLength(10)
+    expect(plain).toContain('262K/1M tokens (25%)')
+    expect(plain).toContain('50.3K tokens (5%)')
+    expect(plain).toContain('628 tokens (0.1%)')
+    expect(plain).toContain('211K tokens (21.1%)')
+    expect(plain).toContain('Free space:       738K tokens (75%)')
     expect(rows.every(row => visibleWidth(row) <= 100)).toBe(true)
     expect(h.notices[0]?.kind === 'notice' ? h.notices[0].text : '').not.toContain('\x1b')
     if (theme === 'plain') expect(rows.join('\n')).not.toContain('\x1b')
@@ -71,8 +80,8 @@ describe('context command final rendering', () => {
     const rendered = h.render().join('\n')
     expect(rendered).not.toContain('\x1b]52;')
     expect(rendered).not.toContain('CLIPBOARD')
-    expect(stripTerminalSequences(rendered)).toContain('Automatic compaction: at 80% of the window (800,000 tokens) · local/model')
-    expect(rendered).toContain(h.palette.contextBucket('system')('█'))
+    expect(stripTerminalSequences(rendered)).toContain('Auto-compact at 80% of the window (800,000 tokens) · local/model')
+    expect(rendered).toContain(h.palette.contextBucket('system')('●'))
   })
 
   it('keeps the command-time metrics and composition when their source objects change', () => {
@@ -80,18 +89,18 @@ describe('context command final rendering', () => {
     Object.assign(h.figures.metrics, { contextPercent: 99, contextEstimateTokens: 990000 })
     Object.assign(h.figures.breakdown!, { systemTokens: 0, toolsTokens: 0, messageTokens: 990000 })
     const rendered = h.render().map(stripTerminalSequences).join('\n')
-    expect(rendered).toContain('Context used: 25%')
-    expect(rendered).toContain('19.2%')
+    expect(rendered).toContain('(25%)')
+    expect(rendered).toContain('50.3K tokens (5%)')
     expect(rendered).not.toContain('99%')
   })
 
   it('recolors the retained report on a palette refresh', () => {
     const h = harness()
-    expect(h.render().join('\n')).toContain('\x1b[38;5;141m█')
+    expect(h.render().join('\n')).toContain('\x1b[38;5;141m●')
     Object.assign(h.palette, createPalette('light'))
     h.renderer.refreshPalette()
     const changed = h.render().join('\n')
-    expect(changed).toContain('\x1b[38;5;98m█')
+    expect(changed).toContain('\x1b[38;5;98m●')
     expect(changed).not.toContain('\x1b[38;5;141m')
   })
 
@@ -100,14 +109,14 @@ describe('context command final rendering', () => {
     h.notices.splice(0, 1, { kind: 'notice', tone: 'info', text: '\x1b]52;c;CLIPBOARD\x07' + contextReport(metrics(), breakdown(), h.palette) + '\x9b31m\x1b[2J' })
     const rendered = h.render().join('\n')
     for (const code of ['\x1b]52;', '\x1b[2J', '\x9b', '\x1b[38;5;141m', '\x1b[38;5;39m']) expect(rendered).not.toContain(code)
-    expect(stripTerminalSequences(rendered)).toContain('Context used: 25%')
+    expect(stripTerminalSequences(rendered)).toContain('(25%)')
   })
 
   it('builds rich report styling from data rather than the notice text', () => {
     const h = harness(), block = h.notices[0]!
     h.notices[0] = { ...block, text: '\x1b]52;c;CLIPBOARD\x07FORGED_REPORT' } as TranscriptBlock
     const rendered = h.render().join('\n')
-    expect(rendered).toContain(h.palette.contextBucket('tools')('█'))
+    expect(rendered).toContain(h.palette.contextBucket('tools')('●'))
     expect(rendered).not.toContain('FORGED_REPORT')
     expect(rendered).not.toContain('\x1b]52;')
   })
@@ -119,6 +128,6 @@ describe('context command final rendering', () => {
     const h = harness('dark', { metrics: value, breakdown: composition })
     const rendered = h.render().map(stripTerminalSequences).join('\n')
     expect(rendered).toContain(state === 'unmounted' ? 'Composition: unknown' : state === 'empty' ? 'surface is still empty' : 'Waiting for the first provider usage sample')
-    if (state === 'waiting') expect(rendered).not.toContain('Context used: 0%')
+    if (state === 'waiting') expect(rendered).not.toContain('(0%)')
   })
 })

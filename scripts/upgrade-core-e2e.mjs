@@ -84,8 +84,8 @@ async function runBlank(home, preset) {
   child.stdout.on('data', data => {
     output += data
     const text = clean(output).slice(marker)
-    if (phase === 0 && text.includes('enter send')) { phase = 1; send('/reload') }
-    else if (phase === 1 && text.includes('Reloading dsh') && text.slice(text.indexOf('Reloading dsh')).includes('enter send')) { phase = 2; send('probe blank') }
+    if (phase === 0 && text.includes('● Ready')) { phase = 1; send('/reload') }
+    else if (phase === 1 && text.includes('Reloading dsh') && text.slice(text.indexOf('Reloading dsh')).includes('● Ready')) { phase = 2; send('probe blank') }
     else if (phase === 2 && requests.length >= before + (preset === 'minimal' ? 1 : 2) && text.includes('UPGRADE_FINAL_OK') && text.includes('Ready')) { phase = 3; child.stdin.write(String.fromCharCode(4)) }
   })
   child.stderr.on('data', data => { errors += data })
@@ -112,7 +112,7 @@ async function run(home, preset, resume, fixture = {}) {
   const advance = () => {
     const text = clean(output).slice(marker)
     const send = command => { marker = clean(output).length; child.stdin.write(command + '\r') }
-    if (phase === 0 && text.includes('enter send')) { phase = 1; send(resume ? '/status' : '/model mock/model-b') }
+    if (phase === 0 && text.includes('● Ready')) { phase = 1; send(resume ? '/status' : '/model mock/model-b') }
     else if (phase === 1 && text.includes(resume ? 'Model:' : 'Model selected: mock/model-b')) {
       if (resume) {
         assert(text.includes('Model: mock/model-b') && text.includes('Reasoning: provider default'))
@@ -128,7 +128,7 @@ async function run(home, preset, resume, fixture = {}) {
     else if (phase === 7 && text.includes(fixture.expectDirectory)) { phase = 3; send('probe resumed') }
     else if (phase === 8 && text.includes('Attached file:')) { phase = 3; send('probe baseline history') }
     else if (phase === 3 && requests.length >= before + (preset === 'minimal' ? 1 : 2) && text.includes('UPGRADE_FINAL_OK') && text.includes('Ready')) { phase = 4; send('/reload') }
-    else if (phase === 4 && text.includes('Reloading dsh') && text.slice(text.indexOf('Reloading dsh')).includes('enter send')) { phase = 5; send('/status') }
+    else if (phase === 4 && text.includes('Reloading dsh') && text.slice(text.indexOf('Reloading dsh')).includes('● Ready')) { phase = 5; send('/status') }
     else if (phase === 5 && text.includes('Model:')) {
       assert(text.includes('Model: mock/model-b') && text.includes('Reasoning: provider default'))
       if (fixture.verifyZip) { phase = 9; send('/export zip ' + fixture.verifyZip) }

@@ -69,8 +69,8 @@ it.each([
   await contextThresholdCommand(h.ctx, '75')
 
   expect(h.notice).toHaveBeenNthCalledWith(1, 'warning', expect.stringContaining(message))
-  expect(h.notice).toHaveBeenNthCalledWith(2, 'info', expect.stringContaining('Context used: 34%'), {
-    metrics: h.metrics, breakdown: undefined,
+  expect(h.notice).toHaveBeenNthCalledWith(2, 'info', expect.stringContaining('(34%)'), {
+    metrics: h.metrics, breakdown: undefined, route: 'local/qwen',
   })
   expect(dialogs.showChoice).not.toHaveBeenCalled()
   expect(h.edit).not.toHaveBeenCalled()

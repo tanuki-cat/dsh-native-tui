@@ -128,7 +128,7 @@ const tick = setInterval(() => {
     phase = 'editor'
     child.stdin.write(query + '\x1b[?1;2c')
   }
-  else if (phase === 'editor' && text.includes('enter send') && out.includes('\x1b]7501;state=idle:')) {
+  else if (phase === 'editor' && text.includes('● Ready') && out.includes('\x1b]7501;state=idle:')) {
     phase = 'turn'
     child.stdin.write('tab status probe\r')
   }

@@ -86,7 +86,7 @@ let enterAt = 0
 let promptAt = 0
 const tick = setInterval(() => {
   const text = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-  if (phase === 0 && text.includes('enter send')) {
+  if (phase === 0 && text.includes('● Ready')) {
     phase = 1
     try { child.stdin.write('draft-marker') } catch {}
   }

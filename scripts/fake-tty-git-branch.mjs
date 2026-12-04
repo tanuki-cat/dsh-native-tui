@@ -81,13 +81,13 @@ try {
   mkdirSync(join(checkout, '.git'), { recursive: true })
   writeFileSync(join(checkout, '.git', 'HEAD'), 'ref: refs/heads/probe-branch\n')
   await run('repository', checkout, status => {
-    assert.match(status, /(?:^| · )git probe-branch(?: · |$)/u, 'branch follows the workspace')
-    assert.ok(status.indexOf('git probe-branch') < status.indexOf('Ready'), 'branch sits before the state')
+    assert.match(status, /(?:^| · )⎇ probe-branch(?: · |$)/u, 'branch follows the workspace behind its glyph')
+    assert.ok(status.indexOf('⎇ probe-branch') < status.indexOf('Ready'), 'branch sits before the state')
   })
   const plain = join(root, 'plain')
   mkdirSync(plain)
   await run('outside-git', plain, status => {
-    assert.doesNotMatch(status, /(?:^| · )git /u, 'a workspace outside Git shows no branch')
+    assert.doesNotMatch(status, /⎇/u, 'a workspace outside Git shows no branch')
   })
   console.log('PASS git-branch probe')
   for (const result of results) console.log(result.label + ': ' + result.status)

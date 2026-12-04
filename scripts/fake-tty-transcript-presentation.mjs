@@ -111,7 +111,7 @@ async function run(fullscreen, decision, preset = 'standard', display = 'detaile
     }
   }
   try {
-    await waitFor(text => text.includes('enter send'), 'startup')
+    await waitFor(text => text.includes('● Ready'), 'startup')
     child.stdin.write('run the presentation probe\r')
     await waitFor((_text, records) => records.some(frame => frame.rawLines.some(line => strip(line).includes(pendingHeading)
       && line.includes('\x1b[33m• '))), 'pending shell frame')

@@ -144,7 +144,7 @@ async function run(fullscreen, protocol) {
     }, 'thumbnail setting saved and applied live')
   }
   try {
-    await waitFor(text => text.includes('enter send'), 'startup')
+    await waitFor(text => text.includes('● Ready'), 'startup')
     await openAttachmentMenu()
     paste('"' + imagePath + '"')
     await waitFor((_text, records) => imageFrames(records).some(frame => frame.lines.some(line => line.includes('[Image #1]'))), 'first image chip')

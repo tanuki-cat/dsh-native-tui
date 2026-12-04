@@ -168,7 +168,7 @@ try {
     await input('\x1b', /Ask DeepSeek Harness to do anything/u)
   }
   const verifyFullscreen = async () => {
-    await wait(/enter send/u)
+    await wait(/● Ready/u)
     await input('FULLSCREEN_PAGER_PROBE\r', /REPLY-COMPLETE/u)
     await waitUntil(() => {
       const last = readFileSync(chromeLog, 'utf8').trim().split('\n').at(-1)
@@ -181,7 +181,7 @@ try {
     console.log('PASS fullscreen compaction summary pager')
   }
   const verifyMainScreen = async () => {
-    await wait(/enter send/u)
+    await wait(/● Ready/u)
     await statusShowsBaseline('mock/qwen', false)
     const originalSession = /native-tui-[0-9a-f-]{36}/u.exec(stripTerminalSequences(out))?.[0]
     assert.ok(originalSession)
@@ -196,7 +196,7 @@ try {
     await input('\r', /Saved 77% threshold/u)
     await statusShowsBaseline('mock/qwen', false)
     assert.match(readFileSync(patch, 'utf8'), /thresholdRatio: 0\.77/u)
-    await input('/reload\r', new RegExp(originalSession + '[\\s\\S]*enter send', 'u'))
+    await input('/reload\r', new RegExp(originalSession + '[\\s\\S]*● Ready', 'u'))
     await statusShowsBaseline('mock/qwen', true)
     await input('/context\r', /113,541 tokens/u)
     await input('/model mock\/inkling\r', /Model selected: mock\/inkling/u)
@@ -245,7 +245,7 @@ try {
     await input('\x1b[B\r', /Applies to automatic summaries/u)
     await input('\x15' + '7000\r', /65,536 → 7,000/u)
     await input('\r', /Saved 77% threshold/u)
-    await input('/reload\r', new RegExp(aboveSession + '[\\s\\S]*enter send', 'u'))
+    await input('/reload\r', new RegExp(aboveSession + '[\\s\\S]*● Ready', 'u'))
     truncateSummary = true
     await input('/compact\r', /Compaction could not produce a useful summary/u)
     truncateSummary = false

@@ -68,7 +68,7 @@ try {
   const write = data => { child.stdin.write(data) }
   tick = setInterval(() => {
     const text = strip(out), fresh = text.slice(baseline)
-    if (phase === 'start' && text.includes('enter send')) {
+    if (phase === 'start' && text.includes('● Ready')) {
       phase = 'low'; write('/reasoning low\r')
     } else if (phase === 'low' && text.includes('Reasoning effort: low')) {
       phase = 'legacy'; write('draft-cycle-proof' + shiftTab)

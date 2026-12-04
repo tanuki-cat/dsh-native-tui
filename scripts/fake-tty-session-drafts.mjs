@@ -98,7 +98,7 @@ try {
   })
   child.stdout.on('data', chunk => { out += chunk; for (const visit of [...waiters]) visit() })
   child.stderr.on('data', chunk => { err += chunk })
-  await waitFor('enter send')
+  await waitFor('● Ready')
   const initial = await send('/status\r', /Session: native-tui-[a-z0-9-]+/)
   const baseId = initial.match(/Session: (native-tui-[a-z0-9-]+)/)[1]
   await send('base prompt\r', 'DRAFT BASE DONE')

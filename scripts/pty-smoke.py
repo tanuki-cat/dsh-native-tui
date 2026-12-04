@@ -29,7 +29,7 @@ while time.time() - start < 25:
             break
         out.extend(data)
         text = bytes(out).decode('utf-8', 'replace')
-        if not sent and ('enter send' in text or 'DeepSeek Harness' in text):
+        if not sent and ('● Ready' in text or 'DeepSeek Harness' in text):
             time.sleep(0.8)
             os.write(master, b'\x04')
             sent = True

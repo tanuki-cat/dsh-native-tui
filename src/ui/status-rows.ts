@@ -24,15 +24,16 @@ export interface DedupedStatusRows {
  */
 export function createStatusRows(targets: StatusRows): DedupedStatusRows {
   let header: string | undefined
-  const painted = new Map<'status' | 'footer', readonly StatusSegment[]>()
+  const painted = new Map<'status', readonly StatusSegment[]>()
   let changed = false
-  const row = (key: 'status' | 'footer'): StatusBarTarget => ({
+  const row = (key: 'status'): StatusBarTarget => ({
     setSegments: (segments): void => {
       const previous = painted.get(key)
       if (previous !== undefined && previous.length === segments.length && previous.every((segment, index) => {
         const next = segments[index]
         return next !== undefined && segment.text === next.text
           && segment.compact === next.compact && segment.priority === next.priority
+          && segment.row === next.row
       })) return
       painted.set(key, segments)
       changed = true
@@ -48,7 +49,6 @@ export function createStatusRows(targets: StatusRows): DedupedStatusRows {
         targets.header.setText(text)
       } },
       status: row('status'),
-      footer: row('footer'),
     },
     reset: () => { changed = false },
     get changed() { return changed },

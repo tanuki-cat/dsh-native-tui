@@ -10,7 +10,7 @@ child.stderr.on('data', d => { err += String(d) })
 let sent = false
 const tick = setInterval(() => {
   const text = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-  if (!sent && text.includes('enter send')) { sent = true; try { child.stdin.write('/provider') } catch {} }
+  if (!sent && text.includes('● Ready')) { sent = true; try { child.stdin.write('/provider') } catch {} }
   else if (sent && text.includes('/provider remove <route>')) { setTimeout(() => { try { child.stdin.write('\x04') } catch {} }, 800) }
 }, 300)
 const hard = setTimeout(() => { try { child.kill('SIGTERM') } catch {} }, 15000)

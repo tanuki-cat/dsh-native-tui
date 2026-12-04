@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { visibleWidth } from '@earendil-works/pi-tui'
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)))
 const root = mkdtempSync(join(tmpdir(), 'dsh-native-tui-statusline-'))
@@ -100,11 +101,18 @@ async function run(fullscreen, width, theme) {
     assert.ok(initial.lines.some(line => line.includes('Ask DeepSeek Harness to do anything')), 'empty editor shows its display-only hint')
     assert.ok(!/0 turns|0 steps|0 tok|— tok\/s|cache —/u.test(initial.status), 'empty usage does not crowd the status line')
     const readyColor = theme === 'light' ? '38;2;111;66;170' : '38;2;189;147;249'
-    assert.ok(initial.rawLines.some(line => line.includes(readyColor + 'mReady')), 'Ready uses the violet state color')
+    assert.ok(initial.rawLines.some(line => line.includes(readyColor + 'm● Ready')), 'Ready uses the violet state color beside its state glyph')
     assert.ok(!initial.lines.some(line => line.includes('rgb:')), 'terminal replies never enter the draft')
+    // The block is two centred lines: identity above, usage below.
+    // A line only has slack to centre into when its fields do not fill the row.
+    const centred = records => records.filter(frame => visibleWidth(frame.status) < frame.width)
+    assert.ok(centred(frames()).length === 0
+      || centred(frames()).every(frame => frame.indent === Math.floor((frame.width - visibleWidth(frame.status)) / 2)),
+    'each identity line that has slack is centred in the terminal width')
+    assert.match(initial.usage, /^▤ (?:Context )?—/u, 'an idle session states no occupancy on the usage line')
     child.stdin.write('check statusline\r')
     await waitFor(records => records.some(frame => frame.status.includes('Working') && frame.wait), 'working')
-    await waitFor(records => records.some(frame => frame.status.includes('Ready') && /(?:Context \d+% used|ctx \d+%)/u.test(frame.status)), 'settled context')
+    await waitFor(records => records.some(frame => frame.status.includes('Ready') && /▤ (?:Context )?\d+%/u.test(frame.usage)), 'settled context')
     await waitFor(records => records.some(frame => !frame.wait && frame.status.includes('Ready')
       && frame.lines.some(line => /^Worked for (?:\d+h )?(?:\d+m )?\d+s · \d{2}:\d{2}/u.test(line))), 'completion receipt')
     const prompt = initial.lines.findLastIndex(line => line.startsWith('› '))
@@ -140,32 +148,36 @@ async function run(fullscreen, width, theme) {
     }
     const records = frames()
     const ready = records.find(frame => frame.status.includes('Ready'))
-    assert.match(ready.status, /(?:Context|ctx) —/u)
+    assert.match(ready.usage, /▤ (?:Context )?—/u)
     const settled = records.at(-1)
     const accent = '\u001b[' + (theme === 'light' ? '38;5;25' : '38;5;117') + 'm'
     const accented = value => records.some(frame => frame.rawLines.some(line => line.includes(accent + value + '\u001b[39m')))
-    const turns = records.map(frame => /(\d+) turns/u.exec(frame.status)).find(match => match !== null)
-    const share = records.map(frame => /(?:Context \d+% used|ctx \d+%)/u.exec(frame.status)).find(match => match !== null)
-    const throughput = records.map(frame => /[\d.]+ tok\/s/u.exec(frame.status)).find(match => match !== null)
-    const cache = records.map(frame => /cache [\d.]+%/u.exec(frame.status)).find(match => match !== null)
+    const turns = records.map(frame => /(\d+) turns/u.exec(frame.usage)).find(match => match !== null)
+    const share = records.map(frame => /▤ (?:Context )?\d+%(?: \([^)]*\))?/u.exec(frame.usage)).find(match => match !== null)
+    const throughput = records.map(frame => /⧗ [\d.]+ tok\/s/u.exec(frame.usage)).find(match => match !== null)
+    const cache = records.map(frame => /◍ cache [\d.]+%/u.exec(frame.usage)).find(match => match !== null)
+    const tokens = records.map(frame => /↑[\d.]+[KM]? ↓[\d.]+[KM]?/u.exec(frame.usage)).find(match => match !== null)
     const preset = '\u001b[' + (theme === 'light' ? '38;5;91' : '38;5;141') + 'm'
     // Narrow layouts drop the counts before the state and context share.
     if (turns !== undefined) assert.ok(accented(turns[1] + ' turns'), 'turn counts use the accent color')
     assert.ok(share !== undefined && accented(share[0]), 'context field uses the accent color')
     if (throughput !== undefined) assert.ok(records.some(frame => frame.rawLines.some(line => line.includes('\u001b[32m' + throughput[0] + '\u001b[39m'))), 'throughput uses the success color')
     if (cache !== undefined) assert.ok(records.some(frame => frame.rawLines.some(line => line.includes(preset + cache[0] + '\u001b[39m'))), 'cache uses the preset color')
+    if (tokens !== undefined) assert.ok(records.some(frame => frame.rawLines.some(line => line.includes(tokens[0].split(' ')[0] + '\u001b[39m'))), 'prompt tokens are billed beside output tokens')
     assert.ok(records.every(frame => frame.statusRow === frame.editorRow + 2), 'status must follow the input panel')
     assert.ok(records.every(frame => !frame.overflow), 'no rendered row may exceed terminal width')
-    assert.ok(records.every(frame => frame.footer.startsWith('off · ')), 'mode stays on the second status row')
-    assert.ok(records.every(frame => frame.footer.includes('workspace-write')), 'native permissions must stay visible')
+    // Mode and the native permission close the usage line; the shortcut hints
+    // that used to sit below them are gone.
+    assert.ok(records.every(frame => / · off(?: · |$)/u.test(frame.usage)), 'mode closes the usage line')
+    assert.ok(records.every(frame => frame.usage.includes('workspace-write')), 'native permissions must stay visible')
+    assert.ok(records.every(frame => !/enter send|shift\+tab|ctrl\+d|esc cancel/u.test(frame.usage)), 'shortcut hints no longer occupy a row')
     assert.ok(records.every(frame => frame.status.includes('deepseek-v4.1-flash')), 'the long model name remains visible')
-    assert.ok(records.some(frame => frame.footer.includes('esc cancel')), 'running shortcut remains visible')
     child.stdin.write('\x04')
     const [code, signal] = await closed
     assert.equal(code, 0); assert.equal(signal, null)
     assert.ok(out.includes('STATUSLINE DONE'))
     results.push({ label, frames: records.length, surface, lateReply: theme === 'light', outcome,
-      receipt: settled.lines.findLast(line => /^(?:Worked for|Failed after|Cancelled after)/u.test(line))?.trimEnd(), status: settled.status, footer: settled.footer })
+      receipt: settled.lines.findLast(line => /^(?:Worked for|Failed after|Cancelled after)/u.test(line))?.trimEnd(), status: settled.status, usage: settled.usage })
     console.log(label, 'PASS', JSON.stringify(results.at(-1)))
   } catch (error) {
     clearTimeout(colorTimer)

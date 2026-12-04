@@ -129,7 +129,7 @@ let phase = 0
 child.stdout.on('data', data => {
   out += String(data)
   const text = strip(out)
-  if (phase === 0 && text.includes('enter send')) { phase = 1; child.stdin.write('ctx' + String.fromCharCode(13)); return }
+  if (phase === 0 && text.includes('● Ready')) { phase = 1; child.stdin.write('ctx' + String.fromCharCode(13)); return }
   if (phase === 1 && text.includes('CTXEND') && text.includes(' · Ready')) {
     phase = 2
     setTimeout(() => { try { child.stdin.write('tool' + String.fromCharCode(13)) } catch {} }, 1200)

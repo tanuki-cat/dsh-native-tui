@@ -10,7 +10,7 @@ child.stderr.on('data', d => { err += String(d) })
 let phase = 0
 const tick = setInterval(() => {
   const text = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-  if (phase === 0 && text.includes('enter send')) { phase = 1; try { child.stdin.write('hello\r') } catch {} }
+  if (phase === 0 && text.includes('● Ready')) { phase = 1; try { child.stdin.write('hello\r') } catch {} }
   else if (phase === 1 && (text.includes('Turn failed') || text.includes('MISSING_CREDENTIAL'))) { phase = 2; try { child.stdin.write('/preset ptc\r') } catch {} }
   else if (phase === 2 && text.includes('cannot switch preset')) {
     phase = 3

@@ -43,7 +43,7 @@ const fresh = () => out.slice(mark).replace(ansi, '')
 const go = (next) => { phase = next; mark = out.length }
 const tick = setInterval(() => {
   const text = fresh()
-  if (phase === 0 && text.includes('enter send')) { go(1); try { child.stdin.write('/provider input mock/mock-model\r') } catch {} }
+  if (phase === 0 && text.includes('● Ready')) { go(1); try { child.stdin.write('/provider input mock/mock-model\r') } catch {} }
   else if (phase === 1 && text.includes('Input types · mock/mock-model')) { go(2); try { child.stdin.write('\x1b[B\r') } catch {} }
   else if (phase === 2 && text.includes('Saved input types for mock/mock-model: text + image')) { go(3); try { child.stdin.write('/provider edit mock\r') } catch {} }
   else if (phase === 3 && text.includes('Provider mock')) { go(4); try { child.stdin.write('\x1b[B\r') } catch {} }

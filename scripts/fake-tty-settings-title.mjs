@@ -30,7 +30,7 @@ let phase = 0
 let saveOutput = ''
 const tick = setInterval(() => {
   const text = strip(out)
-  if (phase === 0 && text.includes('enter send')) {
+  if (phase === 0 && text.includes('● Ready')) {
     phase = 1
     write('/settings\r')
   }

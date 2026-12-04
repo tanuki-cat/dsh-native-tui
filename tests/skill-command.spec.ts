@@ -97,7 +97,7 @@ function harness(options: {
     showHostSettings: () => undefined,
     modelSelection: { current: undefined, assembled: undefined },
     setContextWindow: () => undefined,
-    readContext: () => ({ metrics: { turns: 0, steps: 0, totalTokens: 0 }, breakdown: undefined }),
+    readContext: () => ({ metrics: { turns: 0, steps: 0, totalTokens: 0, promptTokens: 0, outputTokens: 0 }, breakdown: undefined }),
     stageSkillInvocation: (name: string) => { staged.push(name) },
     persistSelection: async () => undefined,
   } as unknown as CommandContext & { notices: Notice[] }

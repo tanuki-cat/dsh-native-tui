@@ -10,7 +10,7 @@ child.stderr.on('data', d => { err += String(d) })
 let phase = 0
 const tick = setInterval(() => {
   const text = out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-  if (phase === 0 && text.includes('enter send')) { phase = 1; try { child.stdin.write('/settings items llm-deepseek models\r') } catch {} }
+  if (phase === 0 && text.includes('● Ready')) { phase = 1; try { child.stdin.write('/settings items llm-deepseek models\r') } catch {} }
   else if (phase === 1 && text.includes('Settings · llm-deepseek')) {
     phase = 2
     try { child.stdin.write('models') } catch {}

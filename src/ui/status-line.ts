@@ -1,5 +1,5 @@
 /**
- * The header, live status block, and footer the terminal repaints on every event.
+ * The header and the two-line status block the terminal repaints on every event.
  *
  * Extracted from `app.ts` so the paint logic is readable on its own and the
  * application file stays a wiring layer.
@@ -11,7 +11,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import { homedir } from 'node:os'
 import type { AgentPresetService } from '../runtime/agent.js'
 import type { CompactionReading, ContextMeterReading, SessionMetrics, SessionStats } from '../runtime/metrics.js'
-import { collectSessionMetrics, formatSessionMetrics } from '../runtime/metrics.js'
+import {
+  collectSessionMetrics,
+  formatContextSegment,
+  formatTokenCount,
+  formatTokensPerSecond,
+} from '../runtime/metrics.js'
 import type { Palette } from './theme.js'
 import { sanitizeTerminalText } from '../runtime/terminal-text.js'
 import { MODE_LABELS, type InteractionMode } from '../interaction-modes.js'
@@ -21,7 +26,6 @@ import type { StatusBarTarget, StatusSegment } from './status-bar.js'
 export interface StatusRows {
   readonly header: { setText(text: string): void }
   readonly status: StatusBarTarget
-  readonly footer: StatusBarTarget
 }
 
 /** Live state one repaint reads. */
@@ -52,29 +56,40 @@ export interface StatusInput {
 }
 
 /** Split one context line into the colored head and its dim detail. */
-export function splitContextLine(context: string): { readonly head: string; readonly detail: string } {
-  const index = context.indexOf('  ')
-  if (index === -1) return { head: context, detail: '' }
-  return { head: context.slice(0, index), detail: context.slice(index) }
-}
+/**
+ * The glyph in front of one status field, so each category is recognizable
+ * before its text is read.
+ *
+ * Every glyph is a single cell wide in a terminal — the emoji a screenshot may
+ * suggest are two cells and shift the row by a column — and every one comes
+ * from a block that plain terminal fonts already carry. The workspace, state
+ * and context glyphs also give those fields a shape at widths where their
+ * labels are the first thing to go.
+ */
+const FIELD_GLYPHS = {
+  provider: '✦ ',
+  workspace: '⌂ ',
+  branch: '⎇ ',
+  ready: '● ',
+  working: '◐ ',
+  context: '▤ ',
+  prompt: '↑',
+  output: '↓',
+  cache: '◍ ',
+  throughput: '⧗ ',
+  preset: '◈ ',
+} as const
 
-/** Split the compact metrics row into usage and context lines. */
-export function splitSessionMetrics(text: string): { readonly usage: string; readonly context: string | undefined } {
-  const parts = text.split('  ·  ')
-  const context = parts.at(-1)
-  if (context !== undefined && context.startsWith('ctx ')) {
-    return { usage: parts.slice(0, -1).join('  ·  '), context }
-  }
-  return { usage: text, context: undefined }
-}
-
-/** One accent per usage category, mirroring Codex's per-field status-line accents. */
-function metricAccent(text: string, palette: Palette): (text: string) => string {
-  if (text.endsWith(' tok/s')) return palette.success
-  if (text.endsWith(' tok')) return palette.model
-  if (text.startsWith('cache ')) return palette.preset
-  return palette.accent
-}
+/**
+ * Which of the two status lines a field belongs to.
+ *
+ * The first line says where this session is and what it is doing — the facts an
+ * operator checks before typing; the second says what the session has cost so
+ * far. Splitting them keeps each line short enough to centre without wrapping,
+ * and leaves the busier line free to shed fields when the terminal narrows.
+ */
+const IDENTITY_ROW = 0
+const USAGE_ROW = 1
 
 /** Fold the status-bar metrics from one repaint's inputs. */
 export type MetricsFold = (
@@ -86,7 +101,7 @@ export type MetricsFold = (
 ) => SessionMetrics
 
 /**
- * Repaint the header, status block, and footer.
+ * Repaint the header and the status block.
  *
  * The fold runs on every Session event, so callers that repaint often pass a
  * memoizing one; the plain fold is the default for one-shot renderers.
@@ -107,68 +122,99 @@ export function renderStatusRows(
     + palette.dim(label(input.sessionId)),
   )
   const state = input.running
-    ? palette.warning('Working')
-    : palette.ready('Ready')
+    ? palette.warning(FIELD_GLYPHS.working + 'Working')
+    : palette.ready(FIELD_GLYPHS.ready + 'Ready')
   const thinking = input.reasoningEffort === undefined ? ''
     : ' ' + label(String(input.reasoningEffort))
   const metrics = fold === undefined
     ? collectSessionMetrics(input.events as never, input.stats, input.contextWindow, input.contextMeter, input.compaction)
     : fold(input.events as never, input.stats, input.contextWindow, input.contextMeter, input.compaction)
-  const split = splitSessionMetrics(formatSessionMetrics(metrics))
   const model = palette.bold(palette.model(label(input.model) + thinking))
   const cwd = workspacePath(label(input.cwd))
   const status: StatusSegment[] = [{
-    text: palette.dim(label(input.provider))
-    + palette.dim('/')
-    + model,
+    text: palette.accent(FIELD_GLYPHS.provider) + palette.dim(label(input.provider))
+    + palette.dim('/') + model,
+    // The provider is the first thing a narrow row gives up: the model alone
+    // still says which agent is answering.
     compact: model,
+    row: IDENTITY_ROW,
   }, {
-    text: palette.workspace(cwd),
-    compact: palette.workspace(cwd.split(/[\\/]/u).filter(Boolean).at(-1) ?? cwd),
+    text: palette.dim(FIELD_GLYPHS.workspace) + palette.workspace(cwd),
+    compact: palette.dim(FIELD_GLYPHS.workspace)
+    + palette.workspace(cwd.split(/[\\/]/u).filter(Boolean).at(-1) ?? cwd),
     priority: 2,
+    row: IDENTITY_ROW,
   }]
   // The branch belongs to the workspace beside it, and a directory outside Git
   // has none, so the row then names the path alone.
   const branch = input.gitBranch === undefined ? '' : label(input.gitBranch)
   if (branch !== '') status.push({
-    text: palette.dim('git ') + palette.accent(branch),
+    text: palette.dim(FIELD_GLYPHS.branch) + palette.accent(branch),
     compact: palette.accent(branch),
     priority: 2,
+    row: IDENTITY_ROW,
   })
-  status.push({ text: state })
+  status.push({ text: state, row: IDENTITY_ROW })
   const percent = metrics.contextPercent
   const usedShare = metrics.contextEstimateTokens !== undefined && metrics.compaction?.state === 'known'
     ? metrics.contextEstimateTokens / metrics.compaction.window * 100 : percent
   const context = percent !== undefined && metrics.compaction !== undefined && metrics.compaction.state !== 'known'
     ? palette.accent : palette.context(usedShare, metrics.contextCompactPercent)
+  const contextLabel = formatContextSegment(metrics)
   status.push({
-    text: context(percent === undefined ? 'Context —' : 'Context ' + String(percent) + '% used'),
-    compact: context(percent === undefined ? 'ctx —' : 'ctx ' + String(percent) + '%'),
+    text: context(contextLabel === undefined ? FIELD_GLYPHS.context + 'Context —' : FIELD_GLYPHS.context + contextLabel.text),
+    compact: context(contextLabel === undefined ? FIELD_GLYPHS.context + '—' : FIELD_GLYPHS.context + contextLabel.compact),
+    row: USAGE_ROW,
   })
   if (input.compactionBaselinePercent !== undefined) {
     const baseline = palette.accent(String(Math.round(input.compactionBaselinePercent * 100) / 100) + '%')
-    status.push({ text: palette.dim('Compaction baseline ') + baseline, compact: palette.dim('base ') + baseline })
+    status.push({ text: palette.dim('Compaction baseline ') + baseline, compact: palette.dim('base ') + baseline, row: USAGE_ROW })
   }
-  if (input.attachmentCount > 0) status.push({ text: palette.accent('attached ' + String(input.attachmentCount)) })
-  if (input.preset !== undefined) status.push({ text: palette.dim('preset ') + palette.preset(label(input.preset)), priority: 3 })
-  status.push(...split.usage.split('  ·  ').flatMap((text, index) => text.startsWith('0 ') || text.includes('—') ? [] : [{
-    text: metricAccent(text, palette)(text), priority: index < 2 ? 6 : index === 2 ? 4 : 5,
-  }]))
-  rows.status.setSegments(status)
+  if (input.attachmentCount > 0) status.push({ text: palette.accent('attached ' + String(input.attachmentCount)), row: IDENTITY_ROW })
+  // The two halves stay apart because they are priced apart: what the session
+  // sent and what it generated never share a rate.
+  const promptTokens = metrics.promptTokens
+  const outputTokens = metrics.outputTokens
+  if (promptTokens > 0 || outputTokens > 0) {
+    const halves = [
+      ...(promptTokens > 0 ? [palette.success(FIELD_GLYPHS.prompt + formatTokenCount(promptTokens))] : []),
+      ...(outputTokens > 0 ? [palette.model(FIELD_GLYPHS.output + formatTokenCount(outputTokens))] : []),
+    ]
+    status.push({ text: halves.join(' '), priority: 6, row: USAGE_ROW })
+  }
+  if (metrics.cacheHit !== undefined) {
+    // The label stays with the figure: a bare percentage beside the context
+    // share would read as a second occupancy.
+    status.push({ text: palette.preset(FIELD_GLYPHS.cache + 'cache ' + metrics.cacheHit + '%'), priority: 5, row: USAGE_ROW })
+  }
+  if (metrics.tokensPerSecond !== undefined) {
+    const rate = formatTokensPerSecond(metrics.tokensPerSecond)
+    status.push({ text: palette.success(FIELD_GLYPHS.throughput + rate + ' tok/s'), priority: 4, row: USAGE_ROW })
+  }
+  // Turn and step counters close the row: they describe the session rather than
+  // the next request, so they are the first fields a narrow terminal gives up.
+  // They carry no abbreviation — `12s` would read as twelve seconds.
+  if (metrics.turns > 0) status.push({ text: palette.accent(String(metrics.turns) + ' turns'), priority: 6, row: USAGE_ROW })
+  if (metrics.steps > 0) status.push({ text: palette.accent(String(metrics.steps) + ' steps'), priority: 6, row: USAGE_ROW })
+  if (input.preset !== undefined) {
+    status.push({ text: palette.dim(FIELD_GLYPHS.preset) + palette.preset(label(input.preset)), compact: palette.preset(label(input.preset)), priority: 3, row: USAGE_ROW })
+  }
+  // Mode and the native permission close the usage line: they qualify how the
+  // session runs, which belongs beside what it has spent rather than on a row of
+  // its own. The shortcut hints that used to sit with them are gone — they only
+  // repeat the keymap /help documents.
   const mode = input.interactionMode
-  const footer: StatusSegment[] = []
-  if (mode !== undefined) footer.push({ text: (mode === 'custom'
-    ? palette.warning('custom mode')
-    : (mode === 'off' ? palette.dim : mode === 'accept-edits' ? palette.success : palette.warning)(MODE_LABELS[mode] + (mode === 'auto' ? ' · EXP' : ''))) })
+  if (mode !== undefined) {
+    const text = mode === 'custom'
+      ? palette.warning('custom mode')
+      : (mode === 'off' ? palette.dim : mode === 'accept-edits' ? palette.success : palette.warning)(MODE_LABELS[mode] + (mode === 'auto' ? ' · EXP' : ''))
+    status.push({ text, priority: 1, row: USAGE_ROW })
+  }
   if ((mode === 'off' || mode === undefined) && input.permissionPreset !== undefined) {
     const permission = (input.permissionPreset === 'danger-full-access' ? palette.warning : palette.accent)(label(input.permissionPreset))
-    footer.push({ text: palette.dim('permission ') + permission, compact: permission })
+    status.push({ text: palette.dim('permission ') + permission, compact: permission, priority: 1, row: USAGE_ROW })
   }
-  const hints = input.running
-    ? ['enter steer', 'esc cancel', 'ctrl+c cancel', 'ctrl+d exit']
-    : ['enter send', 'shift+tab think', '/help', 'ctrl+d exit']
-  footer.push(...hints.map((text, index) => ({ text: palette.dim(text), priority: index + 1 })))
-  rows.footer.setSegments(footer)
+  rows.status.setSegments(status)
 }
 
 /** Replace the home directory only at a path boundary. */

@@ -114,7 +114,7 @@ let loaded = false
 const started = Date.now()
 const tick = setInterval(() => {
   const text = strip(out)
-  if (!loaded && text.includes('enter send')) {
+  if (!loaded && text.includes('● Ready')) {
     loaded = true
     setTimeout(() => { try { child.stdin.write('\x04') } catch {} }, 800)
   }

@@ -93,7 +93,7 @@ let phase = 0
 let seenAt = 0
 const tick = setInterval(() => {
   const text = strip(out)
-  if (phase === 0 && text.includes('enter send')) {
+  if (phase === 0 && text.includes('● Ready')) {
     phase = 1
     try { child.stdin.write('window title probe\r') } catch {}
   }

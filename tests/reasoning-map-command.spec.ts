@@ -58,7 +58,7 @@ function contextOf(options: {
       current: options.selection === undefined ? undefined : { ...options.selection },
     },
     setContextWindow: () => undefined,
-    readContext: () => ({ metrics: { turns: 0, steps: 0, totalTokens: 0 }, breakdown: undefined }),
+    readContext: () => ({ metrics: { turns: 0, steps: 0, totalTokens: 0, promptTokens: 0, outputTokens: 0 }, breakdown: undefined }),
     stageSkillInvocation: () => undefined,
     persistSelection: async () => { persisted += 1 },
   }

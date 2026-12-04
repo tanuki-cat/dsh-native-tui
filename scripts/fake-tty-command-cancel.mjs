@@ -75,7 +75,7 @@ const send = data => { try { child.stdin.write(data) } catch {} }
 let phase = 'editor'
 const tick = setInterval(() => {
   const text = strip(out)
-  if (phase === 'editor' && text.includes('enter send')) {
+  if (phase === 'editor' && text.includes('● Ready')) {
     phase = 'menu'
     send('/provider edit slow\r')
     return

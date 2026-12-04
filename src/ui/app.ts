@@ -73,7 +73,7 @@ export async function startTerminalApp(
   // iTerm2 appends the foreground job's argv[0] to the tab title; a Node
   // process is named `node`, which says nothing about the program.
   process.title = 'dsh'
-  const { terminal, terminalTheme, palette, tui, header, editor, waitStatus, status, footer, renderer } =
+  const { terminal, terminalTheme, palette, tui, header, editor, waitStatus, status, renderer } =
     createTerminalSurface(config)
   let reasoningEffort: string | undefined
 
@@ -294,7 +294,7 @@ export async function startTerminalApp(
   }
 
   // The chrome rows are deduplicated: an identical repaint only costs the fold.
-  const statusRows = createStatusRows({ header, status, footer })
+  const statusRows = createStatusRows({ header, status })
 
   const paintStatus = (): void => {
     if (shutdown.disposed) return
@@ -818,7 +818,7 @@ export async function startTerminalApp(
     warmTranscript()
     subscribeActive()
     tui.start()
-    terminalTheme.connect(tui, () => { renderer.refreshPalette(); status.invalidate(); footer.invalidate(); frames.reset(); paintStatus(); tui.requestRender(true) })
+    terminalTheme.connect(tui, () => { renderer.refreshPalette(); status.invalidate(); frames.reset(); paintStatus(); tui.requestRender(true) })
     tui.setFocus(editor)
     tui.requestRender()
     void refreshContextWindow()

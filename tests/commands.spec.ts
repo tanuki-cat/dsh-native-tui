@@ -61,7 +61,7 @@ function contextOf(services: Record<string, unknown> = {}): CommandContext & { n
     showHostSettings: () => undefined,
     modelSelection: { current: undefined },
     setContextWindow: () => undefined,
-    readContext: () => ({ metrics: { turns: 0, steps: 0, totalTokens: 0 }, breakdown: undefined }),
+    readContext: () => ({ metrics: { turns: 0, steps: 0, totalTokens: 0, promptTokens: 0, outputTokens: 0 }, breakdown: undefined }),
     stageSkillInvocation: () => undefined,
     persistSelection: async () => undefined,
   }

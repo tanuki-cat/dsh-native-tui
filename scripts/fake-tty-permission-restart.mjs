@@ -32,7 +32,7 @@ const line = (text, marker) => input(text + '\r', marker)
 async function turn(stage) {
   const start = out.length, marker = 'DONE ' + stage
   child.stdin.write('PERMISSIONPROBE:' + stage + '\r')
-  return waitFor(start, text => text.includes(marker) && text.lastIndexOf('enter send') > text.lastIndexOf(marker), marker)
+  return waitFor(start, text => text.includes(marker) && text.lastIndexOf('● Ready') > text.lastIndexOf(marker), marker)
 }
 const server = createServer((req, res) => {
   let raw = ''
@@ -95,7 +95,7 @@ try {
   closed = once(child, 'close')
   const wake = () => { for (const check of [...pending]) check() }
   child.stdout.on('data', chunk => { out += chunk; wake() }); child.stderr.on('data', chunk => { err += chunk }); child.on('close', wake)
-  await waitFor(0, text => text.includes('enter send'), 'startup')
+  await waitFor(0, text => text.includes('● Ready'), 'startup')
   const session = /native-tui-[a-f0-9-]+/.exec(strip(out))?.[0]
   await turn('first')
   await line('/mode manual', 'Reset persistent shells to change permissions?')

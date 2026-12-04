@@ -90,7 +90,7 @@ let out = '', err = '', sent = false, exitSent = false
 child.stdout.on('data', data => {
   out += String(data)
   const text = strip(out)
-  if (!sent && text.includes('enter send')) {
+  if (!sent && text.includes('● Ready')) {
     sent = true
     child.stdin.write('hi' + String.fromCharCode(13))
     return

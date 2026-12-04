@@ -75,7 +75,7 @@ child.stdout.on('data', data => { out += String(data) })
 child.stderr.on('data', data => { err += String(data) })
 const tick = setInterval(() => {
   const text = strip(out)
-  if (phase === 0 && text.includes('enter send')) {
+  if (phase === 0 && text.includes('● Ready')) {
     sessionId = text.match(/native-tui-[0-9a-f-]+/)?.[0]
     phase = 1
     child.stdin.write('/reload\r')
@@ -83,7 +83,7 @@ const tick = setInterval(() => {
   }
   if (phase === 1) {
     const marker = text.indexOf('Reloading dsh')
-    if (marker !== -1 && text.slice(marker).includes('enter send')) {
+    if (marker !== -1 && text.slice(marker).includes('● Ready')) {
       phase = 2
       reloadedAt = Date.now()
       setTimeout(() => { try { child.stdin.write('\x04') } catch {} }, 700)

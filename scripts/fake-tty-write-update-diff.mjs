@@ -89,7 +89,7 @@ async function run(preset, fullscreen) {
         await new Promise(resolve => setTimeout(resolve, 40))
       }
     }
-    await waitFor(() => strip(out).includes('enter send'), 'startup')
+    await waitFor(() => strip(out).includes('● Ready'), 'startup')
     child.stdin.write('run the write diff probe\r')
     await waitFor(() => frames().some(frame => frame.status.includes('Ready') && frame.lines.some(line => line.includes('WRITE DIFF DONE'))), 'answer')
     for (const call of calls.filter(call => call.name === 'write')) assert.equal(readFileSync(join(workspace, call.args.file_path), 'utf8'), call.args.content)

@@ -40,7 +40,7 @@ try {
     && out.includes('✕ [llm-deepseek-account] probe error line')
     && out.includes('! [llm-deepseek-account] model listing')
   const advance = () => {
-    if (!sent && out.includes('enter send')) {
+    if (!sent && out.includes('● Ready')) {
       sent = true
       child.send('native-tui-console-probe')
     }
