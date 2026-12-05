@@ -28,7 +28,7 @@ import type { CommandContext } from './commands/context.js'
 import { runCommandLine } from './commands/router.js'
 import { cycleReasoningEffort } from './commands/model.js'
 import type { InteractionModeService as ModeService } from '../interaction-modes.js'
-import type { AgentDefaultModelService, LLM, PermissionPresets, SkillsCatalog } from './commands/services.js'
+import type { AgentDefaultModelService, LLM, PermissionPresets, SessionProjectionsService, SkillsCatalog } from './commands/services.js'
 import { openTuiSettings, showHostSettings } from './commands/settings.js'
 import { errorMessage } from './commands/shared.js'
 import { subscribeSessionEvents } from './session-events.js'
@@ -73,8 +73,10 @@ export async function startTerminalApp(
   // iTerm2 appends the foreground job's argv[0] to the tab title; a Node
   // process is named `node`, which says nothing about the program.
   process.title = 'dsh'
-  const { terminal, terminalTheme, palette, tui, header, editor, waitStatus, status, renderer } =
+  const { terminal, terminalTheme, palette, tui, header, editor, todoPanel, waitStatus, status, renderer } =
     createTerminalSurface(config)
+  /** Host projection of the Session's whole todo list. */
+  const projections = host.get('sessionProjections') as SessionProjectionsService | undefined
   let reasoningEffort: string | undefined
 
   let active: HostSession
@@ -224,15 +226,19 @@ export async function startTerminalApp(
   /** Build the initial transcript before the first frame paints it. */
   const warmTranscript = (): void => { frames.warm(entries, localNotices, summaryCwd()) }
 
+  /** Whether a turn is running; the fixed todo strip is part of the live turn chrome. */
+  let working = false
+
   /** Ask for a transcript frame; bursts are coalesced into one per interval. */
   const scheduleTranscript = (immediate = false): void => { frames.schedule(immediate) }
 
   /** Clear live status, the last receipt and every scheduled frame. */
-  const clearWait = (): void => { frames.clear() }
+  const clearWait = (): void => { frames.clear(); working = false }
 
   /** Execution status follows Host events, never receipt or playback of text. */
   const beginWait = (retry?: WaitRetry): void => {
     // A starting turn replaces the settled record kept for the last one.
+    working = true
     tabOutcome = undefined
     frames.beginWait(retry)
   }
@@ -291,6 +297,26 @@ export async function startTerminalApp(
       statusScheduled = false
       paintStatus()
     })
+  }
+
+  /**
+   * Push a todo snapshot into the fixed strip above the prompt.
+   *
+   * The strip is presentation only: an unmounted projection or a value that is
+   * not a whole-list snapshot hides it instead of inventing a plan.
+   * @param todos - list carried by a `todo/write` or projection change; omitted re-reads the projection.
+   */
+  const syncTodo = (todos?: unknown): void => {
+    if (shutdown.disposed) return
+    if (todos === undefined) {
+      try { todos = projections?.snapshot(active.agent.session, ['todos']).values.todos }
+      catch { todos = undefined }
+    }
+    // A settled turn rewrites its working row into a receipt, so the strip must
+    // leave with it even when the last write still says `in_progress`.
+    const changed = todoPanel.setTodos(todos) && working
+    const visibility = todoPanel.setRunning(working)
+    if (changed || visibility) tui.requestRender()
   }
 
   // The chrome rows are deduplicated: an identical repaint only costs the fold.
@@ -368,7 +394,9 @@ export async function startTerminalApp(
       replaceEntries: update => { entries = update(entries) },
       notice: text => pushNotice('info', text),
       scheduleTranscript: () => scheduleTranscript(),
+      scheduleTranscriptNow: () => frames.scheduleNow(),
       renderStatus,
+      syncTodo,
       beginAttempt: (id, turn, step) => { attemptPositions.set(id, { turn, step }) },
       endAttempt: id => { attemptPositions.delete(id) },
       nextLiveSeq: () => { liveSeq += 1; return liveSeq },
@@ -377,6 +405,11 @@ export async function startTerminalApp(
       retryScheduled: retry => beginWait(retry),
       endWait: reason => {
         frames.finishWait(reason)
+        working = false
+        syncTodo()
+        // Rebuild the chrome in the same paint: the receipt replaces the working
+        // row while the strip removes itself, so neither state is shown alone.
+        frames.scheduleNow()
         tabOutcome = reason.kind === 'completed' ? 'done' : reason.kind === 'error' ? 'error' : undefined
         syncTabStatus()
       },
@@ -387,12 +420,15 @@ export async function startTerminalApp(
     unsubscribeSession = () => { stopEvents(); stopReload() }
     scheduleTranscript(true)
     renderStatus()
+    syncTodo()
   }
 
   const clearSubscriptions = (): void => {
     unsubscribeSession?.()
     unsubscribeSession = undefined
     clearWait()
+    // The leaving Session must not leave its plan above the next prompt.
+    todoPanel.setTodos(undefined)
   }
 
   /** Cancellation binding one Host interaction to the terminal and the Session on screen. */

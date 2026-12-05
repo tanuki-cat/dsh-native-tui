@@ -1,0 +1,102 @@
+import { stripTerminalSequences, visibleWidth } from '@earendil-works/pi-tui'
+import { describe, expect, it } from 'vitest'
+import { TodoPanel } from '../src/ui/todo-panel.js'
+import { createPalette } from '../src/ui/theme.js'
+
+const tasks = [
+  { content: 'Inspect runtime and config wiring', status: 'completed' },
+  { content: 'Remove hardcoded step and call caps', status: 'completed' },
+  { content: 'Wire optional runtime limits in config', status: 'completed' },
+  { content: 'Run targeted cargo tests', status: 'in_progress' },
+  { content: 'Update the release notes', status: 'in_progress' },
+  { content: 'Verify the checklist', status: 'pending' },
+  { content: 'Publish the result', status: 'pending' },
+]
+
+const panel = (value: unknown, theme: 'plain' | 'dark' = 'plain', width = 100): string[] => {
+  const strip = new TodoPanel(createPalette(theme))
+  strip.setTodos(value)
+  strip.setRunning(true)
+  return strip.render(width)
+}
+const plain = (rows: readonly string[]): string[] => rows.map(row => stripTerminalSequences(row))
+
+describe('fixed todo strip', () => {
+  it('stays hidden until a task is in progress', () => {
+    expect(panel(undefined)).toEqual([])
+    expect(panel([])).toEqual([])
+    expect(panel([{ content: 'pending only', status: 'pending' }])).toEqual([])
+    expect(panel([{ content: 'done', status: 'completed' }])).toEqual([])
+    expect(panel([{ content: 'bad', status: 'blocked' }])).toEqual([])
+    expect(panel({ todos: [] })).toEqual([])
+  })
+
+  it('shows only while a turn is running', () => {
+    const strip = new TodoPanel(createPalette('plain'))
+    strip.setTodos([{ content: 'active', status: 'in_progress' }])
+    expect(strip.render(100)).toEqual([])
+    expect(strip.setRunning(true)).toBe(true)
+    expect(strip.render(100)).toEqual(['• Todo 0/1 steps', '  ● active'])
+    expect(strip.setRunning(false)).toBe(true)
+    expect(strip.render(100)).toEqual([])
+    expect(strip.setRunning(false)).toBe(false)
+  })
+
+  it('lists the active work first, then the next pending steps, capped with a fold row', () => {
+    expect(plain(panel(tasks))).toEqual([
+      '• Todo 3/7 steps',
+      '  ● Run targeted cargo tests',
+      '  ● Update the release notes',
+      '  ○ Verify the checklist',
+      '  … 1 more step',
+    ])
+  })
+
+  it('keeps completed work out of the strip and reports it in the count', () => {
+    const rows = plain(panel([
+      { content: 'done', status: 'completed' },
+      { content: 'active', status: 'in_progress' },
+    ]))
+    expect(rows).toEqual(['• Todo 1/2 steps', '  ● active'])
+  })
+
+  it('colours the heading and task markers in the active palette', () => {
+    const palette = createPalette('dark')
+    const strip = new TodoPanel(palette)
+    strip.setTodos([
+      { content: 'done', status: 'completed' },
+      { content: 'active', status: 'in_progress' },
+      { content: 'later', status: 'pending' },
+    ])
+    strip.setRunning(true)
+    const raw = strip.render(100).join('\n')
+    expect(raw).toContain(palette.dim('• ') + palette.bold('Todo') + palette.dim(' 1/3 steps'))
+    expect(raw).toContain('  ' + palette.warning('● ') + palette.bold(palette.warning('active')))
+    expect(raw).toContain('  ' + palette.dim('○ later'))
+  })
+
+  it('reports a change only when the snapshot differs', () => {
+    const strip = new TodoPanel(createPalette('plain'))
+    expect(strip.setTodos([])).toBe(false)
+    expect(strip.setTodos([{ content: 'active', status: 'in_progress' }])).toBe(true)
+    expect(strip.setTodos([{ content: 'active', status: 'in_progress' }])).toBe(false)
+    expect(strip.setTodos([{ content: 'active', status: 'completed' }])).toBe(true)
+    expect(strip.render(100)).toEqual([])
+  })
+
+  it('clips every row to the terminal width', () => {
+    for (const width of [1, 12, 32, 120]) {
+      const rows = panel(tasks, 'plain', width)
+      expect(rows.every(row => visibleWidth(row) <= width)).toBe(true)
+    }
+    expect(panel(tasks, 'plain', 1)).toHaveLength(5)
+  })
+
+  it('escapes control sequences in model-provided task text', () => {
+    const unsafe = 'evil \x1b]52;c;Y2xpcA==\x07 first\nsecond'
+    const raw = panel([{ content: unsafe, status: 'in_progress' }], 'plain').join('\n')
+    expect(raw).not.toContain('\x1b]52')
+    expect(raw).toContain('\\x1b]52')
+    expect(raw).toContain('first second')
+  })
+})

@@ -59,7 +59,7 @@ describe('ptcCallLine', () => {
   })
 
   it('falls back to the tool name when no target applies', () => {
-    expect(ptcCallLine('todo_write', '{"todos":[]}')).toBe('todo_write 0 tasks · clear list')
+    expect(ptcCallLine('todo_write', '{"todos":[]}')).toBe('todo_write 0 steps · cleared')
     expect(ptcCallLine('read', 'not json')).toBe('read')
   })
 

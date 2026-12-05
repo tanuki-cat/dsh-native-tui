@@ -105,12 +105,12 @@ describe.each(['dark', 'light', 'plain'] as const)('tool keyword highlighting in
 
   it('highlights compact PTC actions without dimming or coloring their targets', () => {
     const callLines = ['read src/MixedCase.ts', 'grep MixedCase|TODO', 'glob *.ts', 'find src',
-      'todo_write 2 tasks', 'web_search MixedCase Query', 'mcp IDEA.replaceTextInFile src/MixedCase.ts']
+      'todo_write 3/5 steps · Edit src/b.ts', 'web_search MixedCase Query', 'mcp IDEA.replaceTextInFile src/MixedCase.ts']
     const block = tool({ name: 'run_code', args: '{"code":"return 1"}', callLines })
     const text = renderRows(block, theme).join('\n')
     expect(text).toContain(palette.bold('Ran ') + palette.accent('code'))
     for (const [action, target] of [['Read', 'src/MixedCase.ts'], ['Search', 'MixedCase|TODO'],
-      ['Search', '*.ts'], ['Search', 'src'], ['Todo write', '2 tasks'], ['Web search', 'MixedCase Query'],
+      ['Search', '*.ts'], ['Search', 'src'], ['Todo write', '3/5 steps · Edit src/b.ts'], ['Web search', 'MixedCase Query'],
       ['MCP', 'IDEA.replaceTextInFile src/MixedCase.ts']]) {
       expect(text).toContain(palette.accent(action!) + ' ' + target)
     }

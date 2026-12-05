@@ -8,6 +8,9 @@ import type { TurnEndReason } from '@deepseek-ai/dsh-session/types'
 /** What one subscribed app observed, in call order. */
 interface Recorded {
   readonly statuses: number
+  readonly todosSyncs: number
+  readonly todoValues: unknown[]
+  readonly instantFrames: number
   readonly begins: number
   readonly retries: WaitRetry[]
   readonly ends: number
@@ -19,7 +22,7 @@ interface Recorded {
 /** Wire the subscriber to a recording stub bus. */
 function harness(projections?: unknown): { emit: (name: string, ...args: unknown[]) => void; seen: Recorded; dispose: () => void } {
   const handlers = new Map<string, Array<(...args: unknown[]) => void>>()
-  const seen = { statuses: 0, begins: 0, retries: [] as WaitRetry[], ends: 0, endings: [] as TurnEndReason[], entries: [] as TranscriptEntry[], notices: [] as string[] }
+  const seen = { statuses: 0, todosSyncs: 0, todoValues: [] as unknown[], instantFrames: 0, begins: 0, retries: [] as WaitRetry[], ends: 0, endings: [] as TurnEndReason[], entries: [] as TranscriptEntry[], notices: [] as string[] }
   const host: SessionEventsHost = {
     host: {
       on: (name: string, handler: (...args: unknown[]) => void) => {
@@ -35,7 +38,9 @@ function harness(projections?: unknown): { emit: (name: string, ...args: unknown
     replaceEntries: update => { seen.entries.splice(0, seen.entries.length, ...update(seen.entries)) },
     notice: text => { seen.notices.push(text) },
     scheduleTranscript: () => {},
+    scheduleTranscriptNow: () => { seen.instantFrames += 1 },
     renderStatus: () => { seen.statuses += 1 },
+    syncTodo: (todos?: unknown) => { seen.todosSyncs += 1; seen.todoValues.push(todos) },
     beginAttempt: () => {},
     endAttempt: () => {},
     nextLiveSeq: () => 1,
@@ -149,5 +154,52 @@ describe('session event execution reporting', () => {
     emit('session/event', { id: 'other' }, { type: 'turn/end', seq: 9, data: { turn: 1, reason: { kind: 'completed' } } })
     expect(seen.begins).toBe(0)
     expect(seen.ends).toBe(0)
+  })
+
+  it('re-reads the todo strip only when this session publishes todos', () => {
+    type Listener = (session: { id: string }, changes: ReadonlyArray<{ key: string; val: unknown }>, seq: number) => void
+    const listeners = new Set<Listener>()
+    const projections = {
+      onEventChanged: (listener: Listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+      snapshot: () => ({ values: {} }),
+    }
+    const { seen } = harness(projections)
+    const publish = (id: string, key: string): void => {
+      for (const listener of listeners) listener({ id }, [{ key, val: null }], 1)
+    }
+    publish('s1', 'todos')
+    expect(seen.todosSyncs).toBe(1)
+    publish('s1', 'todos')
+    publish('other', 'todos')
+    expect(seen.todosSyncs).toBe(2)
+    publish('s1', 'contextPressure')
+    expect(seen.todosSyncs).toBe(2)
+    expect(seen.statuses).toBe(1)
+  })
+
+  it('re-reads the todo strip at both turn boundaries', () => {
+    const { emit, seen } = harness()
+    emit('session/event', { id: 's1' }, { type: 'turn/start', seq: 1, data: { turn: 1 } })
+    emit('session/event', { id: 's1' }, { type: 'turn/end', seq: 2, data: { turn: 1, reason: { kind: 'completed' } } })
+    expect(seen.todosSyncs).toBe(2)
+  })
+
+  it('pushes a todo write straight into the strip and paints it without the pacer', () => {
+    const { emit, seen } = harness()
+    const todos = [{ content: 'active', status: 'in_progress' }]
+    emit('session/event', { id: 's1' }, { type: 'todo/write', seq: 5, data: { todos } })
+    expect(seen.todoValues).toEqual([todos])
+    expect(seen.instantFrames).toBe(1)
+  })
+
+  it('paints a todo call and its result ahead of the stream cadence', () => {
+    const { emit, seen } = harness()
+    emit('session/event', { id: 's1' }, { type: 'tool/call', seq: 3, data: { callId: 'c1', name: 'todo_write', arguments: '{}' } })
+    expect(seen.instantFrames).toBe(1)
+    emit('session/event', { id: 's1' }, { type: 'tool/result', seq: 4, data: { message: { source: { callId: 'c1' }, content: [] } } })
+    expect(seen.instantFrames).toBe(2)
+    // Another call's result must not add a frame.
+    emit('session/event', { id: 's1' }, { type: 'tool/result', seq: 5, data: { message: { source: { callId: 'other' }, content: [] } } })
+    expect(seen.instantFrames).toBe(2)
   })
 })

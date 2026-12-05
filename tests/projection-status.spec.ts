@@ -22,7 +22,7 @@ describe('projection-driven status updates', () => {
     const f = commandFixture({ sessionProjections: projections }), renderStatus = vi.fn()
     const wiring = { host: f.ctx.host, sessionId: () => 'session-1', renderStatus,
       appendEntry: vi.fn(), replaceEntries: vi.fn(), notice: vi.fn(), scheduleTranscript: vi.fn(),
-      beginWait: vi.fn(), endWait: vi.fn(), retryScheduled: vi.fn(), beginAttempt: vi.fn(), endAttempt: vi.fn(), nextLiveSeq: () => 1, attemptPosition: () => undefined,
+      scheduleTranscriptNow: vi.fn(), syncTodo: vi.fn(), beginWait: vi.fn(), endWait: vi.fn(), retryScheduled: vi.fn(), beginAttempt: vi.fn(), endAttempt: vi.fn(), nextLiveSeq: () => 1, attemptPosition: () => undefined,
     } as unknown as SessionEventsHost
     const dispose = subscribeSessionEvents(wiring)
     const emit = (id: string, keys: string[]) => { for (const listener of listeners) listener({ id }, keys.map(key => ({ key, val: null })), 1) }

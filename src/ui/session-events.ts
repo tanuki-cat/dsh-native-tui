@@ -36,8 +36,12 @@ export interface SessionEventsHost {
   readonly notice: (text: string) => void
   /** Re-render the transcript soon. */
   readonly scheduleTranscript: () => void
+  /** Paint the transcript now, ahead of the paced stream interval. */
+  readonly scheduleTranscriptNow: () => void
   /** Re-render the status row now. */
   readonly renderStatus: () => void
+  /** Push the latest todo snapshot into the fixed strip; omitted re-reads the projection. */
+  readonly syncTodo: (todos?: unknown) => void
   /** Record a live attempt's turn/step so its chunks are attributed correctly. */
   readonly beginAttempt: (attemptId: string, turn: number, step: number) => void
   /** Forget a finished attempt. */
@@ -58,12 +62,15 @@ export interface SessionEventsHost {
 export function subscribeSessionEvents(host: SessionEventsHost): () => void {
   const timers: Array<() => void> = []
   const own = (dispose: () => void): void => { timers.push(dispose) }
+  /** Root `todo_write` calls awaiting their results, so both ends paint immediately. */
+  const todoCalls = new Set<string>()
   const projections = host.host.get('sessionProjections') as SessionProjectionsService | undefined
   if (projections !== undefined) {
     own(projections.onEventChanged((session, changes) => {
-      if (session.id === host.sessionId() && changes.some(change => ['contextPressure', 'contextBreakdown', 'sessionStats', 'workingDirectory'].includes(change.key))) {
-        host.renderStatus()
-      }
+      if (session.id !== host.sessionId()) return
+      const todos = changes.find(change => change.key === 'todos')
+      if (todos !== undefined) host.syncTodo(todos.val)
+      if (changes.some(change => ['contextPressure', 'contextBreakdown', 'sessionStats', 'workingDirectory'].includes(change.key))) host.renderStatus()
     }))
   }
 
@@ -81,6 +88,24 @@ export function subscribeSessionEvents(host: SessionEventsHost): () => void {
       )))
     }
     host.appendEntry({ type: 'event', event })
+    if (event.type === 'tool/call' && event.data.name === 'todo_write') {
+      // The list is complete once the call is recorded; paint it without waiting
+      // for the stream cadence, which can back off while the turn is busy.
+      todoCalls.add(event.data.callId)
+      host.scheduleTranscriptNow()
+    }
+    if ((event.type as string) === 'todo/write') {
+      // The tool's own event carries the authoritative whole list, so the strip
+      // and the card update together at the write instead of a later paced frame.
+      host.syncTodo((event.data as { readonly todos?: unknown }).todos)
+      host.scheduleTranscriptNow()
+    }
+    if (event.type === 'tool/result' && todoCalls.size > 0) {
+      const callId = (event.data as { readonly message?: { readonly source?: { readonly callId?: unknown } } }).message?.source?.callId
+      if (typeof callId === 'string' && todoCalls.delete(callId)) {
+        host.scheduleTranscriptNow()
+      }
+    }
     if ((event.type as string) === 'workspace/changes') {
       const changes = host.host.get('workspaceChanges') as ChangesService | undefined
       const summary = changes?.summary(session.id, Number(event.seq))
@@ -103,9 +128,15 @@ export function subscribeSessionEvents(host: SessionEventsHost): () => void {
       })
     }
     if (event.type === 'turn/start') host.beginWait()
-    if (event.type === 'turn/end') host.endWait(event.data.reason)
+    if (event.type === 'turn/end') {
+      todoCalls.clear()
+      host.endWait(event.data.reason)
+    }
     host.scheduleTranscript()
     if (projections === undefined || event.type === 'turn/start' || event.type === 'turn/end') host.renderStatus()
+    // The projection clears its list at turn/start; re-reading both boundaries keeps the
+    // fixed strip from outliving the turn it described.
+    if (event.type === 'turn/start' || event.type === 'turn/end') host.syncTodo()
   }))
 
   own(host.host.on('agent/assistant-stream', ({ agent, frame }) => {

@@ -34,6 +34,7 @@ import type { TranscriptBlock, TranscriptEntry } from './transcript.js'
 import { TranscriptBody } from './transcript-body.js'
 import { TranscriptRenderer } from './transcript-renderer.js'
 import { WAIT_ROW_TICK_MS, TurnStatus, WaitStatusLine, type WaitRetry } from './waiting.js'
+import { TodoPanel } from './todo-panel.js'
 
 /** Exit status a signal-triggered shutdown reports. */
 export const SIGNAL_EXIT_CODE = 143
@@ -108,6 +109,7 @@ export interface TerminalSurface {
   readonly palette: Palette
   readonly header: Text
   readonly editor: PromptEditor
+  readonly todoPanel: TodoPanel
   readonly waitStatus: WaitStatusLine
   readonly status: StatusBar
   readonly renderer: TranscriptRenderer
@@ -136,6 +138,7 @@ export function createTerminalSurface(config: ResolvedConfig): TerminalSurface {
   // the eye on the prompt between them and the transcript above.
   const status = new StatusBar(() => palette.dim(' · '), { lines: 2, align: 'center' })
   const waitStatus = new WaitStatusLine(palette)
+  const todoPanel = new TodoPanel(palette)
   // Native padding reserves the gutter while the input surface fills the width.
   const editor = new PromptEditor(tui, editorTheme(palette), palette.autocompleteSelection, palette.dialogBand)
   editor.placeholder = 'Ask DeepSeek Harness to do anything'
@@ -162,6 +165,7 @@ export function createTerminalSurface(config: ResolvedConfig): TerminalSurface {
         minSize: 1,
       },
       { component: composerGap, basis: 'auto' },
+      { component: todoPanel, basis: 'auto' },
       { component: waitStatus, basis: 'auto' },
       { component: editor, basis: 'auto' },
       { component: status, basis: 'auto' },
@@ -173,12 +177,13 @@ export function createTerminalSurface(config: ResolvedConfig): TerminalSurface {
     tui.addChild(new Spacer(1))
     tui.addChild(transcript)
     tui.addChild(composerGap)
+    tui.addChild(todoPanel)
     tui.addChild(waitStatus)
     tui.addChild(editor)
     tui.addChild(status)
   }
   tui.setFocus(editor)
-  return { terminal, tui, terminalTheme, palette, header, editor, waitStatus, status, renderer, transcript }
+  return { terminal, tui, terminalTheme, palette, header, editor, todoPanel, waitStatus, status, renderer, transcript }
 }
 
 /**
@@ -389,6 +394,19 @@ export class TranscriptFrames {
   /** Keep the live status but clear a retry label the Host has moved past. */
   resumeWait(): void {
     this.turnStatus.resume()
+  }
+
+  /**
+   * Paint a frame now instead of waiting for the paced stream interval.
+   *
+   * Rare, user-visible state changes (a todo write, for example) must not queue
+   * behind the adaptive streaming cadence, which can back off to hundreds of
+   * milliseconds in a heavy session. An identical rebuild still skips its paint.
+   */
+  scheduleNow(): void {
+    if (this.host.disposed()) return
+    this.cancelTimer()
+    this.renderFrame()
   }
 
   /** Settle the live status into a receipt and stop its ticker. */

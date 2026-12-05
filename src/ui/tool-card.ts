@@ -6,12 +6,12 @@ import { renderEditDiff } from './edit-card.js'
 import { renderCodeExecutionCard } from './code-execution-card.js'
 import { formatToolArguments } from './tool-preview.js'
 import { literalToolText, toolLabel, ToolOutput } from './tool-output.js'
-import { ToolBody, toolHeading } from './transcript-chrome.js'
+import { ToolBody, toolHeading, toolStateRow } from './transcript-chrome.js'
 import { executionVerb, highlightToolLabel, isWriteUpdate, toolActionLabel } from './tool-label.js'
 import { EditGroupCard, isAppliedEdit } from './edit-group.js'
 import { detailsRow } from './details-row.js'
-import { ClippedText } from './clipped-text.js'
 import { sliceGraphemes } from './grapheme-preview.js'
+import { renderTodoCard, todoEntries } from './todo-card.js'
 
 type ToolBlock = Extract<TranscriptBlock, { kind: 'tool' }>
 type Arguments = Readonly<Record<string, unknown>>
@@ -88,6 +88,14 @@ export class ToolCard implements Component {
       this.placement = revealsContent(block) ? 'appended' : 'none'
       return renderCodeExecutionCard(block, { ...this.options, toolsExpanded: expanded })
     }
+    if (block.name === 'todo_write') {
+      const entries = todoEntries(block.args)
+      if (entries !== undefined) {
+        const card = renderTodoCard(block, entries, palette, expanded)
+        this.placement = card.hidden ? 'appended' : 'none'
+        return card.component
+      }
+    }
     const container = new Container()
     const diffs = block.diffs ?? []
     let body = 0
@@ -162,17 +170,14 @@ export class ToolCard implements Component {
     }
     if (block.pending) {
       if (!shell) container.addChild(new Text(palette.warning('  └ running…'), 0, 0))
-    } else if (block.isError) {
-      const code = block.errorCode === undefined ? undefined : inline(block.errorCode)
-      const name = block.errorName === undefined || block.errorName === 'Error' ? undefined : inline(block.errorName)
-      const label = code === undefined ? 'error' : name === undefined ? 'error · ' + code : 'error · ' + name + ' · ' + code
-      container.addChild(new ClippedText(palette.error('  └ ' + label)))
+    } else {
+      const state = toolStateRow(block, palette)
+      if (state !== undefined) container.addChild(state)
       const reason = block.errorReason?.trim() ?? ''
-      if (expanded && reason !== '' && reason !== (block.result ?? '').trim()) {
+      if (block.isError && expanded && reason !== '' && reason !== (block.result ?? '').trim()) {
         addBody(new ToolOutput(block.errorReason ?? reason, palette, true, 5, 'start', true))
       }
     }
-    else if (block.stopped) container.addChild(new Text(palette.warning('  └ stopped · partial changes retained; inspect the result'), 0, 0))
     this.placement = body > 0 || hidden ? 'appended' : 'none'
     return container
   }
