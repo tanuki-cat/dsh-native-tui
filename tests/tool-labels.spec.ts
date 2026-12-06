@@ -80,6 +80,34 @@ describe('tool action labels', () => {
     expect(text).toContain('Skill MySkill')
     expect(block.callLines).toEqual(callLines)
   })
+
+  it('names the shared sub-call activity and its count in the code heading', () => {
+    const block = tool({
+      name: 'run_code', args: '{"code":"return 1"}',
+      callLines: ['read a.ts', 'read b.ts'], callActivity: 'read', callCount: 2,
+    })
+    expect(render(block)).toContain('• Ran code')
+    expect(render(block)).toContain('· 2 reads')
+  })
+
+  it('leaves a mixed program call titled by the code action', () => {
+    const block = tool({ name: 'run_code', args: '{"code":"return 1"}', callActivity: 'mixed', callCount: 2 })
+    const text = render(block)
+    expect(text).toContain('• Ran code')
+    expect(text).not.toContain('· 2')
+  })
+
+  it('lists sub-calls in an expanded code card', () => {
+    const block = tool({
+      name: 'run_code', args: '{"code":"return 1"}',
+      callLines: ['read a.ts', 'read b.ts'], callActivity: 'read', callCount: 2,
+    })
+    const text = render(block, 'plain', true)
+    expect(text).toContain('• Ran code')
+    expect(text).toContain('· 2 reads')
+    expect(text).toContain('Read a.ts')
+    expect(text).toContain('Read b.ts')
+  })
 })
 
 describe.each(['dark', 'light', 'plain'] as const)('tool keyword highlighting in %s', theme => {

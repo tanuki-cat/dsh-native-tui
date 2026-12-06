@@ -271,6 +271,41 @@ describe('reduceTranscript', () => {
     })
   })
 
+  it('names the shared PTC activity and counts distinct sub-calls once', () => {
+    const compactOptions = { ...options, runCodeDisplay: 'compact' as const }
+    const entries: TranscriptEntry[] = [
+      durable('tool/call', { turn: 1, step: 1, callId: 'call-outer', name: 'run_code', arguments: '{}' }, 1),
+      ptcStart('call-outer:ptc:1', 'read', { file_path: 'a.ts' }, 2),
+      ptcSettle('call-outer:ptc:1', 'read', 'a', undefined, 3, 'call-outer', { file_path: 'a.ts' }),
+      ptcStart('call-outer:ptc:2', 'read', { file_path: 'b.ts' }, 4),
+      toolResult('call-outer', 'done', 5),
+    ]
+    const parent = reduceTranscript(entries, compactOptions).find(block => block.kind === 'tool' && block.callId === 'call-outer')!
+    expect(parent).toMatchObject({ callActivity: 'read', callCount: 2, callLines: ['read a.ts', 'read b.ts'] })
+  })
+
+  it('marks a PTC program with different activities as mixed', () => {
+    const compactOptions = { ...options, runCodeDisplay: 'compact' as const }
+    const entries: TranscriptEntry[] = [
+      durable('tool/call', { turn: 1, step: 1, callId: 'call-outer', name: 'run_code', arguments: '{}' }, 1),
+      ptcStart('call-outer:ptc:1', 'read', { file_path: 'a.ts' }, 2),
+      ptcStart('call-outer:ptc:2', 'bash', { command: 'ls' }, 3),
+    ]
+    const parent = reduceTranscript(entries, compactOptions).find(block => block.kind === 'tool' && block.callId === 'call-outer')!
+    expect(parent).toMatchObject({ callActivity: 'mixed', callCount: 2 })
+  })
+
+  it('counts a file-editing sub-call without adding a compact row', () => {
+    const compactOptions = { ...options, runCodeDisplay: 'compact' as const }
+    const entries: TranscriptEntry[] = [
+      durable('tool/call', { turn: 1, step: 1, callId: 'call-outer', name: 'run_code', arguments: '{}' }, 1),
+      ptcStart('call-outer:ptc:1', 'read', { file_path: 'a.ts' }, 2),
+      ptcStart('call-outer:ptc:2', 'write', { file_path: 'b.ts', content: 'x' }, 3),
+    ]
+    const parent = reduceTranscript(entries, compactOptions).find(block => block.kind === 'tool' && block.callId === 'call-outer')!
+    expect(parent).toMatchObject({ callActivity: 'mixed', callCount: 2, callLines: ['read a.ts'] })
+  })
+
   it('names skills in pending and settled PTC cards without collapsing different skills', () => {
     const compactOptions = { ...options, runCodeDisplay: 'compact' as const }
     const entries: TranscriptEntry[] = [
@@ -346,10 +381,15 @@ describe('reduceTranscript', () => {
 
     const detailedParent = reduceTranscript(entries, options)
       .find(block => block.kind === 'tool' && block.callId === 'call-outer')
-    expect(detailedParent).not.toHaveProperty('callLines')
+    expect(detailedParent).toMatchObject({
+      callActivity: 'mixed',
+      callCount: 5,
+      callLines: ['read src/a.ts', 'bash ls -la', 'mcp idea.get_file_problems src/a.ts'],
+    })
     const detailedOutput = renderTranscriptBlock(detailedParent!, options).render(100).join('\n')
     expect(detailedOutput).toContain('• Ran code · Explore')
     expect(detailedOutput).toContain('const files = 1')
+    expect(detailedOutput).toContain('Read src/a.ts')
   })
 
   it('bounds the compact call list of a busy run_code', () => {
