@@ -150,8 +150,11 @@ export interface WorkspaceService {
   resolveByPath(path: string): Promise<WorkspaceRow | undefined>
   pinSession(sessionId: SessionId): Promise<void>
   unpinSession(sessionId: SessionId): Promise<void>
+  readonly archivedSessionIds: readonly string[]
   archiveSession(sessionId: SessionId, options?: { stopActivity?: boolean }): Promise<void>
   unarchiveSession(sessionId: SessionId): Promise<void>
+  /** Archive every unarchived session of one workspace; absent on Hosts that predate it. */
+  archiveAllSessions?(workspaceId: string): Promise<readonly string[]>
 }
 
 /** One plugin entry. */

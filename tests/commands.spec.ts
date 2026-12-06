@@ -51,7 +51,7 @@ function contextOf(services: Record<string, unknown> = {}): CommandContext & { n
       error: (s: string) => s,
     } as unknown as CommandContext['palette'],
     tui: {} as unknown as CommandContext['tui'],
-    active: { id: 'session-1', agent: { session: { snapshotEvents: () => [] } } } as unknown as CommandContext['active'],
+    active: { id: 'session-1', agent: { session: { header: { cwd: '/tmp' }, snapshotEvents: () => [] } } } as unknown as CommandContext['active'],
     signal: new AbortController().signal,
     notice: (tone, text) => { notices.push({ tone, text }) },
     renderStatus: () => undefined,
@@ -285,6 +285,63 @@ describe('command handler argument paths', () => {
     const ctx = contextOf({ jobs: { list: () => [], kill: () => 'requested' } })
     jobsCommand(ctx, 'kill ')
     expect(allText(ctx)).toContain('Usage: /jobs kill <job-id>')
+  })
+})
+
+describe('workspace archive-all', () => {
+  const workspace = (sessionIds: readonly string[]) => ({ id: 'ws', path: '/tmp', title: 't', sessionIds })
+
+  it('archives every unarchived session after confirmation', async () => {
+    const archiveAllSessions = vi.fn(async () => ['a', 'b'])
+    const ctx = contextOf({
+      workspaceRegistry: {
+        list: () => [],
+        resolveByPath: async () => workspace(['a', 'b', 'c']),
+        get: () => undefined,
+        archivedSessionIds: ['c'],
+        archiveAllSessions,
+      },
+    })
+    vi.mocked(showChoice).mockResolvedValueOnce('yes')
+    await workspacesCommand(ctx, 'archive-all', async () => undefined, () => undefined)
+    expect(archiveAllSessions).toHaveBeenCalledWith('ws')
+    expect(allText(ctx)).toContain('Archived 2 session(s): a, b')
+  })
+
+  it('refuses while the active session belongs to the workspace', async () => {
+    const archiveAllSessions = vi.fn(async () => [])
+    const ctx = contextOf({
+      workspaceRegistry: {
+        list: () => [],
+        resolveByPath: async () => workspace(['session-1', 'a']),
+        get: () => undefined,
+        archivedSessionIds: [],
+        archiveAllSessions,
+      },
+    })
+    await workspacesCommand(ctx, 'archive-all', async () => undefined, () => undefined)
+    expect(archiveAllSessions).not.toHaveBeenCalled()
+    expect(allText(ctx)).toContain('Refusing to archive all sessions')
+  })
+
+  it('lists active sessions when the Host refuses the write', async () => {
+    const failure = Object.assign(new Error('active sessions'), {
+      name: 'WorkspaceActiveSessionsError',
+      sessions: [{ sessionId: 'a' }, { sessionId: 'b' }],
+    })
+    const archiveAllSessions = vi.fn(async () => { throw failure })
+    const ctx = contextOf({
+      workspaceRegistry: {
+        list: () => [],
+        resolveByPath: async () => workspace(['a', 'b']),
+        get: () => undefined,
+        archivedSessionIds: [],
+        archiveAllSessions,
+      },
+    })
+    vi.mocked(showChoice).mockResolvedValueOnce('yes')
+    await workspacesCommand(ctx, 'archive-all', async () => undefined, () => undefined)
+    expect(allText(ctx)).toContain('Nothing archived; active sessions: a, b')
   })
 })
 
