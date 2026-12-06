@@ -1,6 +1,6 @@
 import { stripTerminalSequences, visibleWidth } from '@earendil-works/pi-tui'
-import { describe, expect, it } from 'vitest'
-import { TodoPanel } from '../src/ui/todo-panel.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { COMPLETED_LINGER_MS, TodoPanel } from '../src/ui/todo-panel.js'
 import { createPalette } from '../src/ui/theme.js'
 
 const tasks = [
@@ -26,7 +26,6 @@ describe('fixed todo strip', () => {
     expect(panel(undefined)).toEqual([])
     expect(panel([])).toEqual([])
     expect(panel([{ content: 'pending only', status: 'pending' }])).toEqual([])
-    expect(panel([{ content: 'done', status: 'completed' }])).toEqual([])
     expect(panel([{ content: 'bad', status: 'blocked' }])).toEqual([])
     expect(panel({ todos: [] })).toEqual([])
   })
@@ -81,7 +80,6 @@ describe('fixed todo strip', () => {
     expect(strip.setTodos([{ content: 'active', status: 'in_progress' }])).toBe(true)
     expect(strip.setTodos([{ content: 'active', status: 'in_progress' }])).toBe(false)
     expect(strip.setTodos([{ content: 'active', status: 'completed' }])).toBe(true)
-    expect(strip.render(100)).toEqual([])
   })
 
   it('clips every row to the terminal width', () => {
@@ -99,4 +97,43 @@ describe('fixed todo strip', () => {
     expect(raw).toContain('\\x1b]52')
     expect(raw).toContain('first second')
   })
+describe('completed todo strip', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('shows the final count for a moment, then hides', () => {
+    const requestRender = vi.fn()
+    const strip = new TodoPanel(createPalette('plain'), requestRender)
+    strip.setTodos([{ content: 'a', status: 'in_progress' }, { content: 'b', status: 'pending' }])
+    strip.setRunning(true)
+    expect(strip.render(100)).toEqual(['• Todo 0/2 steps', '  ● a', '  ○ b'])
+    strip.setTodos([{ content: 'a', status: 'completed' }, { content: 'b', status: 'completed' }])
+    expect(strip.render(100)).toEqual(['• Todo 2/2 steps'])
+    vi.advanceTimersByTime(COMPLETED_LINGER_MS)
+    expect(requestRender).toHaveBeenCalledTimes(1)
+    expect(strip.render(100)).toEqual([])
+  })
+
+  it('hides immediately when the turn ends', () => {
+    const requestRender = vi.fn()
+    const strip = new TodoPanel(createPalette('plain'), requestRender)
+    strip.setTodos([{ content: 'a', status: 'completed' }])
+    strip.setRunning(true)
+    expect(strip.render(100)).toEqual(['• Todo 1/1 steps'])
+    strip.setRunning(false)
+    expect(strip.render(100)).toEqual([])
+    vi.advanceTimersByTime(COMPLETED_LINGER_MS)
+    expect(requestRender).not.toHaveBeenCalled()
+  })
+
+  it('cancels the linger when work resumes', () => {
+    const strip = new TodoPanel(createPalette('plain'))
+    strip.setTodos([{ content: 'a', status: 'completed' }])
+    strip.setRunning(true)
+    strip.setTodos([{ content: 'a', status: 'completed' }, { content: 'b', status: 'in_progress' }])
+    expect(strip.render(100)).toEqual(['• Todo 1/2 steps', '  ● b'])
+    vi.advanceTimersByTime(COMPLETED_LINGER_MS)
+    expect(strip.render(100)).toEqual(['• Todo 1/2 steps', '  ● b'])
+  })
+})
 })

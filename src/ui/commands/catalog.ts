@@ -24,7 +24,7 @@ export const HELP_LINES: readonly string[] = [
   '/mode [manual|accept-edits|plan|auto|off] · /permissions [preset]',
   '/jobs [kill <id>] · /agents · /preset [id]',
   '/plugins [list|market [q]|inspect <spec>|install <spec>|remove <bundle>|versions <bundle>|update <bundle> [version] [git-spec]|enable <id>|disable <id>] · /exit',
-  '/workspaces [new|use|pin|unpin|archive|unarchive]',
+  '/workspaces [new|use|pin|unpin|archive|unarchive|archive-all]',
   '/schedule [list|add|create|view|edit|pause|resume|run|delete|history] · Host-wide tasks',
   '/settings [tui|host|edit [ns]|items <ns> <field>|set <ns> <json>] · /export [path|zip|html] · /open <path> · /preview <image>',
   '/files [path] · /changes [diff <index>] · /deliverables [panel|open|reveal <index>]',
@@ -74,6 +74,7 @@ export const LOCAL_COMMANDS: readonly CommandSuggestion[] = [
     { name: 'unpin', description: 'unpin a workspace', hint: '<id>' },
     { name: 'archive', description: 'archive a workspace', hint: '<id>' },
     { name: 'unarchive', description: 'unarchive a workspace', hint: '<id>' },
+    { name: 'archive-all', description: 'archive every unarchived session in a workspace', hint: '[<workspace-id>]' },
   ] },
   { name: 'schedule', description: 'manage Host-wide tasks and delivery targets', subcommands: [
     { name: 'list', description: 'page all Host tasks', hint: '[offset] [all|active|inactive]' },

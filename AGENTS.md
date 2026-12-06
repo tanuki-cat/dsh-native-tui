@@ -29,7 +29,7 @@ TypeScript ESM (NodeNext): relative imports end in `.js`, type-only imports use 
 
 ## Testing Guidelines
 
-Vitest with `environment: 'node'`, specs at `tests/<module>.spec.ts`. Test command handlers and the dispatcher against a stub `CommandContext` (see `tests/commands.spec.ts` and `tests/router.spec.ts`). Use the fake-TTY probes for the terminal wiring in `app.ts`. Add focused unit tests for behavior changes and keep `pnpm check` green (currently 144 files / 2,123 tests). For Host or TUI integration, add or run a `scripts/fake-tty-*.mjs` probe and report its real output.
+Vitest with `environment: 'node'`, specs at `tests/<module>.spec.ts`. Test command handlers and the dispatcher against a stub `CommandContext` (see `tests/commands.spec.ts` and `tests/router.spec.ts`). Use the fake-TTY probes for the terminal wiring in `app.ts`. Add focused unit tests for behavior changes and keep `pnpm check` green (currently 147 files / 2,188 tests). For Host or TUI integration, add or run a `scripts/fake-tty-*.mjs` probe and report its real output.
 
 ## Commit & Pull Request Guidelines
 

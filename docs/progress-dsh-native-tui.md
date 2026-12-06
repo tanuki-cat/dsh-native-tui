@@ -538,3 +538,21 @@ docs/design-task-feature-dsh-native-tui-host-native.md
 - 已完成条目由计数表达，完整清单仍留在 transcript；布局同时接入 fullscreen VStack 与 main-screen，位于 composerGap 与等待行之间。
 - 验证：`pnpm check` 通过（146 个文件 / 2,169 项测试、类型检查、构建）；新增 `tests/todo-panel.spec.ts` 7 项与 `session-events` 2 项同步回归。`node scripts/fake-tty-todo-list.mjs` 四组 PASS（主屏/全屏 × 100 列 dark / 60 列 light），实际帧中固定条位于提示符上方并含进行中任务，清空列表后消失而 transcript 的 `0 steps · cleared` 卡片保留。
 - 方案：[待办清单卡片渲染](design-task-optimize-todo-list-rendering.md)。
+
+## 2026-12-06 · DSH 0.2.3-alpha.4 升级与移植
+
+- 依赖：TUI 与全部 `@deepseek-ai/dsh-*` 升到 `0.2.3-alpha.4`；Cordis `4.2.0-alpha.3`、Schemastery `3.20.0-alpha.3`、cosmokit/group/include/loader/timer 同步 alpha.3；`@earendil-works/pi-tui` 保持 1.5.2。`pnpm-workspace.yaml` 的 79 条 alpha.4 排除项之外，补入新增的 `dsh-fs-env` / `dsh-session-data` / `dsh-session-store` / `dsh-util-file-operations`。
+- 测试迁移：`tests/session-drafts.spec.ts` 不再使用 alpha.4 删除的 `Session.create`，改为带 `header` 与 `snapshotEvents()` 的结构化假对象。
+- 移植：
+  - `/workspaces archive-all [<workspace-id>]`：二次确认、当前会话守卫、`WorkspaceActiveSessionsError` 活跃会话列表；单测覆盖成功、当前会话拒绝、活跃错误三条路径。
+  - `standard` / `ptc` 预设补 `customSkillDirs`，技能目录由 16 项增加到 18 项（新增 `dsh-doc`、`dsh-upgrade-plugin`）。
+  - PTC 程序卡片：`callActivity` / `callCount` 记录共享活动与去重后的子调用数；标题在描述后追加 `· N commands`；展开卡片同时显示代码与子调用列表。
+- 验证：`pnpm check` 通过（147 文件 / 2,185 项测试、类型检查、构建）；`registry-install-smoke.mjs` PASS（registry 的 `@deepseek-ai/dsh@0.2.3-alpha.4`，Loader `1.2.0-alpha.3`，证据 `.tmp/registry-install-TKFvVX`）；`upgrade-core-e2e.mjs` 四套 preset PASS（`core=0.2.3-alpha.4 tui=0.2.3-alpha.4 packed=true`，证据 `/var/folders/zp/qvnwq7f950lgt23nq1ch9r080000gn/T/upgrade-core-cErXXN`）；`fake-tty-skills.mjs` RESULT PASS（18 技能 / 17 可调用 / 1 仅模型）；`--dump-config` 断言 `session` 行为 `dsh-session-store`、存在 `session-data-persisted`、standard / ptc / cordis 三处 `customSkillDirs`。
+- 未覆盖：`fake-tty-tool-details.mjs` 的 PTC 组仍因本机 `sandbox-exec: sandbox_apply: Operation not permitted` 失败（既有边界）；`/workspaces archive-all` 只用单测验证，未在真实 Host 上触发成功归档；`fake-tty-skill.mjs` 因未配置模型凭据未进入技能菜单。
+- 方案：[0.2.3-alpha.4 升级与移植](design-task-upgrade-dsh-0-2-3-alpha-4.md)。
+
+## 2026-12-06 · 待办完成态短暂停留
+
+- 全部完成时不再立即隐藏：`TodoPanel` 进入 completed 停留态，显示 `• Todo N/N steps` 约 2 秒（`COMPLETED_LINGER_MS`），到点通过注入的 `requestRender` 主动重绘并隐藏；回合结束、切换会话或重新出现 `in_progress` 会立即取消停留。
+- 接线：`createTerminalSurface` 把 `tui.requestRender()` 传给 `TodoPanel`；计时器调用 `unref()`，不阻止进程退出。
+- 验证：`pnpm check` 通过（147 文件 / 2,188 项测试、类型检查、构建）；`tests/todo-panel.spec.ts` 新增 3 项（停留后隐藏、回合结束立即隐藏、恢复工作时取消）；`fake-tty-todo-list.mjs` 增加第四次全完成写入并延迟 2.5 秒最终回复，断言完成条先出现、2 秒后消失、回合结束仍隐藏；`RESULT PASS 4 configurations`。

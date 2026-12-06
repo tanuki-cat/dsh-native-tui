@@ -6,6 +6,7 @@ import { sliceGraphemes } from './grapheme-preview.js'
 import type { TranscriptBlock, TranscriptOptions } from './transcript.js'
 import { literalToolText, toolLabel, ToolOutput } from './tool-output.js'
 import { compactToolLabel, executionVerb, highlightToolLabel, toolDisplayName } from './tool-label.js'
+import { activitySummary } from './tool-activity.js'
 
 /** Tools whose cards follow the code-execution density setting. */
 const CODE_EXECUTION_TOOLS: ReadonlySet<string> = new Set(['run_code', 'bash', 'pwsh'])
@@ -124,10 +125,14 @@ export function renderCodeExecutionCard(block: Extract<TranscriptBlock, { kind: 
   const { description, source, meta } = codeExecutionParts(block.args)
   const label = description ?? firstLine(source)
   const container = new Container()
+  const activity = block.callActivity !== undefined && block.callActivity !== 'mixed' && (block.callCount ?? 0) > 0
+    ? activitySummary(block.callActivity, block.callCount ?? 0)
+    : undefined
   const action = palette.bold(executionVerb(block.pending) + ' ')
     + highlightToolLabel(block.name === 'run_code' ? 'code' : toolDisplayName(block.name), palette)
   container.addChild(toolHeading(action
-    + (label === undefined ? '' : palette.dim(' · ' + inlineSummary(label))), palette, block))
+    + (label === undefined ? '' : palette.dim(' · ' + inlineSummary(label)))
+    + (activity === undefined ? '' : palette.dim(' · ' + activity)), palette, block))
   const body = new Container()
   container.addChild(new ToolBody(body, palette))
   if (meta.length > 0) body.addChild(new Text(palette.dim(meta.join(' · ')), 0, 0))
@@ -172,6 +177,10 @@ export function renderCodeExecutionCard(block: Extract<TranscriptBlock, { kind: 
       ), 0, 0))
     } else if (block.args.trim() !== '') {
       body.addChild(new ToolOutput(formatToolArguments(block.args), palette, options.toolsExpanded ?? false))
+    }
+    if (block.callLines !== undefined && block.callLines.length > 0) {
+      for (const line of block.callLines) body.addChild(new Text(compactToolLabel(line, palette), 0, 0))
+      if (block.callLinesOmitted) body.addChild(new Text(palette.dim('+ ' + block.callLinesOmitted + ' more calls'), 0, 0))
     }
     if (block.result?.trim()) body.addChild(new ToolOutput(block.result, palette, options.toolsExpanded ?? false,
       RESULT_PREVIEW_LINES, 'end', block.isError))

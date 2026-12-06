@@ -138,7 +138,7 @@ export function createTerminalSurface(config: ResolvedConfig): TerminalSurface {
   // the eye on the prompt between them and the transcript above.
   const status = new StatusBar(() => palette.dim(' · '), { lines: 2, align: 'center' })
   const waitStatus = new WaitStatusLine(palette)
-  const todoPanel = new TodoPanel(palette)
+  const todoPanel = new TodoPanel(palette, () => tui.requestRender())
   // Native padding reserves the gutter while the input surface fills the width.
   const editor = new PromptEditor(tui, editorTheme(palette), palette.autocompleteSelection, palette.dialogBand)
   editor.placeholder = 'Ask DeepSeek Harness to do anything'

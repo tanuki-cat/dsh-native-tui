@@ -10,6 +10,7 @@ Session、模型、工具、审批、压缩、MCP、插件都由 Host 提供，�
 > rc.2 适配与能力同步：[升级方案](docs/design-task-upgrade-dsh-0-2-2-rc-2.md)
 > 0.2.3-alpha.2 升级与验收：[实施方案](docs/design-task-upgrade-dsh-0-2-3-alpha-2.md)
 > 0.2.3-alpha.3 升级与移植：[实施方案](docs/design-task-upgrade-dsh-0-2-3-alpha-3.md)
+> 0.2.3-alpha.4 升级与移植：[实施方案](docs/design-task-upgrade-dsh-0-2-3-alpha-4.md)
 
 ## 快速开始
 
@@ -17,7 +18,7 @@ Session、模型、工具、审批、压缩、MCP、插件都由 Host 提供，�
 
 - Node `^24.22.3 || >=26.13.1`
 - pnpm（仓库使用 `pnpm-lock.yaml`，不要用 npm / yarn）
-- `dsh` 0.2.3-alpha.3
+- `dsh` 0.2.3-alpha.4
 
 ### 安装
 
@@ -126,7 +127,7 @@ dnt --resume <session-id>        # 参数原样透传；退出时会打印这条
 - 长会话渲染优化：每个行组件按宽度缓存结果（`MemoBlock`），`maxTranscriptEntries` 默认 600 限制每帧保留的行组件数；帧间隔按上次绘制时刻对齐并按实测帧成本自适应，内容签名未变的帧跳过重绘。
 - 工具卡片的动作关键字单独以主题蓝色高亮（shell 仍整条突出实际命令），路径和搜索表达式使用普通文字。标签统一句首大写（如 `Todo write`），`grep` / `glob` / `find` 显示为 `Search`，MCP 前缀使用大写缩写；服务名、方法名、命令和路径保持原样。shell 运行中为 `• Running command` / `• Running PS> command`，结束后改为 `• Ran …`，文件工具为 `• Read path` / `• Write path` / `• Edit path`，MCP 为 `• MCP service/tool`，PTC 为 `• Running code` / `• Ran code`，执行卡片不再追加 `running…` 尾行；文件工具标题不随时态变化，运行中保留 `running…`。shell 首行最多 120 字符，多行命令标记省略行数；路径与查询等标签最多 160 字符，路径保留末尾。展开后查看原命令，正文仍有安全预览上限。
  - `todo_write` 渲染为待办清单卡片：标题为 `• Todo write 3/5 steps`，调用未结束时追加 ` · loading…`；正文按模型写入顺序逐条显示 `√`（完成，绿色标记 + 次级正文）、`●`（进行中，黄色标记 + 加粗正文）和 `○`（待办，次级文本），首行沿用 `└` 树形缩进。成功调用不再重复 Host 的 `Updated todo list: …` 结果，失败或中断保留原因、状态行与详情入口。超过 10 条折叠为 `… N more steps`（`ctrl+o` 展开至多 200 条），任务行不换行并按实际列宽裁剪；参数无法解析或含未知状态时回退到通用参数预览。main-screen 中屏外的 ` · loading…` 与执行标题一样延后到必要的完整重绘，不为状态词清空终端历史。
-- 回合运行且有进行中的待办时，输入框上方固定显示一条进度与未完成步骤：`• Todo 3/5 steps`，其下是进行中任务（`●`，黄色加粗）与后续待办（`○`，次级文本），最多 3 条，超出显示 `… N more steps`。数据来自 Host 的 `todos` projection，原生与 PTC 的 `todo_write` 都会驱动它；任务更新时即时刷新，全部完成或清空后自动隐藏。回合结束时条带随 `Worked for …` 回执一起消失（即使最后一条待办仍是 `in_progress`），切换会话也会清空。已完成条目由计数表达，完整清单仍保留在 transcript 的 `todo_write` 卡片里。待办变化不走 transcript 的自适应流式帧节奏：`todo_write` 的调用、写入与结果到达时直接取消等待中的帧并立即重绘，固定条本身只受 pi-tui 的 16ms 帧间隔约束。
+- 回合运行且有进行中的待办时，输入框上方固定显示一条进度与未完成步骤：`• Todo 3/5 steps`，其下是进行中任务（`●`，黄色加粗）与后续待办（`○`，次级文本），最多 3 条，超出显示 `… N more steps`。数据来自 Host 的 `todos` projection，原生与 PTC 的 `todo_write` 都会驱动它；任务更新时即时刷新；全部完成时固定条以 `Todo N/N steps` 停留约 2 秒再自动隐藏，清空后立即隐藏。回合结束时条带随 `Worked for …` 回执一起消失（即使最后一条待办仍是 `in_progress`），切换会话也会清空。已完成条目由计数表达，完整清单仍保留在 transcript 的 `todo_write` 卡片里。待办变化不走 transcript 的自适应流式帧节奏：`todo_write` 的调用、写入与结果到达时直接取消等待中的帧并立即重绘，固定条本身只受 pi-tui 的 16ms 帧间隔约束。
 - 成功的 read 默认收起，write 新建文件显示带行号的源码预览；shell 保留末尾 5 个视觉行，通用结果保留前 10 个视觉行，省略行数独立展示。工具、源码、diff、PTC 与 context 统一使用卡片底部的淡色 `Show details · ctrl+o` / `Hide details · ctrl+o`，每张卡片仅一个详情入口。折叠状态仍展示错误正文。edit 和有实际更新 diff 的 write 使用 Host 变更元数据，展示 `(+N -N)`、行号、红绿增删行和附近上下文，默认最多 24 个 diff 行；超出计算预算的变更范围用 `~` 标记估算计数，整文件替换保留删除和新增两侧样本。空文件、行尾换行不虚增行数；没有实际 diff 时不推测旧内容。`/diff` 可分页查看会话记录的 diff，仍受预览上限约束。
 - 工具首行的 `•` 用颜色区分状态：黄色运行、绿色完成、红色失败、灰色停止，不额外增加完成提示行；标题保持单行，错误/停止原因继续展示，`plain` 主题不着色。write 在 Host 确认更新后可由 `Write` 改为 `Edit`。main-screen 可见执行标题立即从 `Running` 改为 `Ran`；已进入终端滚动历史的标题和圆点延后到必要的完整重绘再刷新，避免为状态变化清空历史；fullscreen 直接使用最新状态。默认 main-screen 不支持点击卡片；fullscreen 下点击卡片首行或详情行可单独展开/收起，正文点击不切换。`Ctrl+O` 在两种模式下均切换所有保留工具卡片和 context 正文。
 - 审批在屏幕下方突出实际命令、原因与 cwd，所有操作带编号：方向键或编号键移动选择，Enter 才确认，Esc 取消；列表以拒绝开头并默认选中它，误按 Enter 只会拒绝而不会放行，允许必须显式移动选择。详情页完整展示调用参数。单次允许显示 `✓ You approved … this time`，拒绝和取消分别显示真实结果。只提供 Host 声明的操作和授权范围，原生单次审批不会增加长期授权选项。
@@ -244,7 +245,7 @@ Plan 保留工具目录，用策略和最终 guard 限制受控调用；`exit_pl
 |---|---|
 | `/mcp [add\|list\|reload [name]\|probe <name>\|remove <name>]` | 配置、查看、重启、探测或删除 MCP 服务 |
 | `/plugins [list\|market [query]\|inspect <spec>\|install <spec>\|remove <bundle>\|versions <bundle>\|update <bundle> [version] [git-spec]\|enable <entryId>\|disable <entryId>]` | 管理 bundle 与插件项；registry 与 Git 安装的第三方 bundle 可确认更新（Git 需目标版本与 full-commit spec），link/tgz 不支持此更新入口 |
-| `/workspaces [new <path>\|use <id\|path>\|pin\|unpin\|archive\|unarchive]` | 列出/创建/切换/固定/归档 workspace 会话 |
+| `/workspaces [new <path>\|use <id\|path>\|pin\|unpin\|archive\|unarchive\|archive-all [<workspace-id>]]` | 列出/创建/切换/固定/归档 workspace 会话；`archive-all` 归档整个工作区 |
 | `/schedule [list [offset] [all\|active\|inactive]\|add <seconds> <title>\|create [JSON]\|view\|edit\|pause\|resume\|run\|delete\|history <id>]` | 宿主全部任务的分页、创建、编辑、暂停/恢复、立即投递、删除和历史；新任务默认投递到当前 Session |
 | `/jobs [kill <id>]` | 列出或终止后台任务 |
 | `/agents` | 列出子代理树，含层级、名称、活动状态与无法读取的子树 |
@@ -606,7 +607,7 @@ node scripts/bench-stream-paint.mjs --legacy-box
 ~~~sh
 pnpm build
 pnpm pack --pack-destination .tmp
-DSH_HOME=/tmp/dsh-native-tui-approval-home dsh plugin --profile tui add .tmp/dsh-native-tui-0.2.3-alpha.3.tgz
+DSH_HOME=/tmp/dsh-native-tui-approval-home dsh plugin --profile tui add .tmp/dsh-native-tui-0.2.3-alpha.4.tgz
 DSH_HOME=/tmp/dsh-native-tui-approval-home node scripts/fake-tty-approval.mjs
 ~~~
 
@@ -695,7 +696,12 @@ npm 路径预留在 `publish-npm` job，默认跳过：需要仓库变量 `NPM_P
 
 ## 兼容性
 
-- DSH 依赖统一为 `0.2.3-alpha.3`，Cordis 为 `4.2.0-alpha.2`，Schemastery 为 `3.20.0-alpha.2`。升级前备份旧版本的 profile 与会话数据，回退时使用该数据副本：alpha.3 写入的 SQLite store（事件行化）与带 `origin: side` 的会话头部无法被 alpha.2 读取。旧核心无法读取含 `workspace-root/change` 的会话日志。
+- DSH 依赖统一为 `0.2.3-alpha.4`，Cordis 为 `4.2.0-alpha.3`，Schemastery 为 `3.20.0-alpha.3`。升级前备份旧版本的 profile 与会话数据，回退时使用该数据副本：alpha.3 写入的 SQLite store（事件行化）与带 `origin: side` 的会话头部无法被 alpha.2 读取。旧核心无法读取含 `workspace-root/change` 的会话日志。
+- 0.2.3-alpha.4 把 `dsh-session` 拆成 `dsh-session-store` / `dsh-session-data`，并移除 `Session.create` 等旧构造器。本 bundle 不直接构造 Session，只有单元测试使用；自定义扩展应按升级指南改用 `ctx.sessionData`。
+- `/workspaces archive-all` 归档当前（或指定）工作区的全部未归档会话；当前会话属于该工作区时拒绝。该操作包含其他前端创建的会话。
+- standard / ptc 预设从 `@deepseek-ai/dsh-agent-preset/skills` 加载 `dsh-doc` 与 `dsh-upgrade-plugin`；后者用于修复升级后因兼容性被拒的插件。
+- `run_code` 卡片在子调用共享同一活动时显示 `· N commands` 等摘要，展开后同时显示代码与子调用列表。
+- pi-ai 1.8.0 收缩了模型目录；用户 profile 的显式 `models` 若含被移除的 ID 会得到 missing-catalog 诊断。
 - 自定义 profile 应移除 `tool-working-directory` 和已删除的 Python PTC 条目，并为使用 DeepSeek 官方模型或搜索的组合提供 `deepseekAuth`。Node PTC 默认使用 scoped REPL，通过 `inspect()` 回传模型需要的工具结果。
 - DeepSeek 自定义模型的 `imageMaxBytes` 改为 `imageTargetBytes`。pi 路由使用 `requestImageMaxBytes` 限制单图，同时受 `maxRequestImageBytes` 和 `requestImageBudgetCount` 分摊约束。
 - rc.5 起基础组合不再固定网页搜索提供方：`deepseek-official` / `deepseek-account` 路由上的 `web_search` 使用 Messages 搜索（不按次收费、按模型 token 计费，并向会话日志追加 `web/deepseek-search-llm-request`），其他路由与没有模型请求的调用仍用 DeepSeek Search API。若把 DeepSeek 路由的 `baseURL` 指向网关，需在 profile 的 `@deepseek-ai/dsh-web` 行固定 `searchProvider: deepseek-search-api`，否则搜索会把凭据发往官方端点。

@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 /**
  * Probes skill discovery, invocation, completion, and history against a real Host.
- * Private user roots and sixteen project skills make both pages deterministic.
+ * Private user roots, sixteen project skills, and the two agent-preset skills make both pages deterministic.
  */
 // The workspace lives outside the repository and carries its own package.json:
 // project-root detection walks upward until it finds one, so a probe directory
@@ -215,7 +215,7 @@ child.on("close", async (code, signal) => {
   await new Promise(resolve => { server.close(resolve); });
   const text = strip(out);
   const checks = {
-    "isolates the catalog": text.includes("16 skills · 15 user-invocable · 1 model-only · page 1/2"),
+    "isolates the catalog": text.includes("18 skills · 17 user-invocable · 1 model-only · page 1/2"),
     "names project skills": text.includes("alpha-skill") && text.includes("beta-skill"),
     "badges the root": text.includes("[u,m:project-dsh]"),
     "badges model-only": text.includes("[m:project-dsh]"),
