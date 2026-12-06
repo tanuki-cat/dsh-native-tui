@@ -1,14 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 import type { PendingAttachment } from '../src/runtime/attachments.js'
 import { MAX_DRAFTS, SessionDrafts } from '../src/ui/session-drafts.js'
 import { PromptEditor } from '../src/ui/prompt-editor.js'
 import { createPalette, editorTheme } from '../src/ui/theme.js'
 
 const attachment = (label: string): PendingAttachment => ({ label, kind: 'file', block: { type: 'text', text: label } })
-const session = (id: string, cwd = '/work/a', preset = 'ptc'): Session => Session.create(SessionId(id), [], {
-  ...Session.create(SessionId(id)).header, cwd, agentPreset: preset,
-})
+const session = (id: string, cwd = '/work/a', preset = 'ptc'): Session => ({
+  id: SessionId(id),
+  header: {
+    version: SESSION_FORMAT_VERSION,
+    id: SessionId(id),
+    createdAt: 0,
+    cwd,
+    isSeeded: false,
+    agentPreset: preset,
+  },
+  snapshotEvents: () => [],
+}) as unknown as Session
 
 describe('session drafts', () => {
   it('restores expanded multiline paste content after the editor discards its paste markers', () => {
