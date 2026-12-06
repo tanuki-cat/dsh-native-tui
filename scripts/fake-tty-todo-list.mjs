@@ -31,6 +31,9 @@ const calls = [
   // A write that is still `in_progress` when the turn settles: the strip must
   // leave with the receipt instead of claiming work that has stopped.
   { name: 'todo_write', args: { todos: [{ content: 'Verify the checklist', status: 'in_progress' }] } },
+  // A fully completed list stays visible for one beat, then leaves without
+  // waiting for the turn to settle.
+  { name: 'todo_write', args: { todos: [{ content: 'Verify the checklist', status: 'completed' }] } },
 ]
 
 async function run(fullscreen, width, theme) {
@@ -67,7 +70,8 @@ async function run(fullscreen, width, theme) {
      served = (JSON.parse(raw).input ?? []).filter(item => item.type === 'function_call_output')
       // One short pause after the first write leaves a paint between the strip
       // appearing and the cleared list hiding it again.
-      if (served.length === 1 || served.length === 2) setTimeout(() => respond(res, calls[served.length], served.length), 200)
+      if (served.length === calls.length) setTimeout(() => respond(res), 2_500)
+      else if (served.length === 1 || served.length === 2) setTimeout(() => respond(res, calls[served.length], served.length), 200)
       else respond(res, calls[served.length], served.length)
     })
   })
@@ -126,12 +130,19 @@ async function run(fullscreen, width, theme) {
     assert.ok(finalRows.some(line => line.includes('• Todo write 0 steps · cleared')), 'the cleared transcript card must stay visible')
     const liveStrip = records.find(frame => {
       const lines = frame.rawLines.map(strip).map(line => line.trimEnd())
-      return lines.includes('• Todo 0/1 steps') && !lines.some(line => line.startsWith('Worked for'))
+      return lines.includes('• Todo 1/1 steps') && !lines.some(line => line.startsWith('Worked for'))
     })
-    assert.ok(liveStrip !== undefined, 'the strip must show the last write while the turn is running')
+    assert.ok(liveStrip !== undefined, 'the completed strip must show its final count before hiding; todo rows: '
+      + JSON.stringify(plain.filter(line => line.includes('Todo')).slice(-20)))
+    const liveIndex = records.indexOf(liveStrip)
+    const afterLinger = records.slice(liveIndex + 1).find(frame => {
+      const lines = frame.rawLines.map(strip).map(line => line.trimEnd())
+      return !lines.includes('• Todo 1/1 steps') && !lines.some(line => line.startsWith('Worked for'))
+    })
+    assert.ok(afterLinger !== undefined, 'the completed strip must hide after the linger while the turn still runs')
     assert.ok(finalRows.some(line => line.startsWith('Worked for')), 'the turn must have settled into a receipt')
-    assert.ok(!finalRows.includes('• Todo 0/1 steps'), 'the strip must leave with the settled turn')
-    assert.ok(finalRows.some(line => line.includes('• Todo write 0/1 steps')), 'the settled transcript card must remain')
+    assert.ok(!finalRows.includes('• Todo 1/1 steps'), 'the strip must leave with the settled turn')
+    assert.ok(finalRows.some(line => line.includes('• Todo write 1/1 steps')), 'the settled transcript card must remain')
     assert.ok(!plain.some(row => row.includes('Updated todo list:')), 'the Host result must not repeat the checklist counts')
     assert.ok(!plain.some(row => row.includes('Approval required')), 'todo_write must not need approval')
     assert.ok(!plain.some(row => row.includes('└ error')), 'todo_write must succeed')
@@ -141,7 +152,7 @@ async function run(fullscreen, width, theme) {
     child.stdin.write('\x04')
     const [code, signal] = await closed
     assert.equal(code, 0); assert.equal(signal, null)
-    console.log(label, 'PASS: checklist heading, strip above the prompt and gone with the receipt, markers, cleared list, no duplicated result, bounded frames')
+    console.log(label, 'PASS: checklist heading, strip above the prompt, completed count lingers then hides, receipt clears the strip, markers, cleared list, no duplicated result, bounded frames')
   } catch (error) {
     console.error(label, 'stdout', strip(out).slice(-5000), 'stderr', err.slice(-2000))
     throw error
