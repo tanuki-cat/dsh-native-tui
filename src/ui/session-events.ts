@@ -100,6 +100,12 @@ export function subscribeSessionEvents(host: SessionEventsHost): () => void {
       host.syncTodo((event.data as { readonly todos?: unknown }).todos)
       host.scheduleTranscriptNow()
     }
+    if (String(event.type) === 'tool/ptc-dispatch-start' || String(event.type) === 'tool/ptc-dispatch') {
+      // A program's sub-call is not a `tool/call`: the card that lists it changes
+      // at both endpoints, and the paced frame can trail a busy stream by
+      // hundreds of milliseconds.
+      if ((event.data as { readonly name?: unknown }).name === 'todo_write') host.scheduleTranscriptNow()
+    }
     if (event.type === 'tool/result' && todoCalls.size > 0) {
       const callId = (event.data as { readonly message?: { readonly source?: { readonly callId?: unknown } } }).message?.source?.callId
       if (typeof callId === 'string' && todoCalls.delete(callId)) {

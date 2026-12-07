@@ -22,12 +22,15 @@ const panel = (value: unknown, theme: 'plain' | 'dark' = 'plain', width = 100): 
 const plain = (rows: readonly string[]): string[] => rows.map(row => stripTerminalSequences(row))
 
 describe('fixed todo strip', () => {
-  it('stays hidden until a task is in progress', () => {
+  it('stays hidden until the list has work left', () => {
     expect(panel(undefined)).toEqual([])
     expect(panel([])).toEqual([])
-    expect(panel([{ content: 'pending only', status: 'pending' }])).toEqual([])
     expect(panel([{ content: 'bad', status: 'blocked' }])).toEqual([])
     expect(panel({ todos: [] })).toEqual([])
+    // Queued work still describes the running turn even before the model marks
+    // a task in progress.
+    expect(plain(panel([{ content: 'pending only', status: 'pending' }])))
+      .toEqual(['• Todo 0/1 steps', '  ○ pending only'])
   })
 
   it('shows only while a turn is running', () => {
@@ -39,6 +42,16 @@ describe('fixed todo strip', () => {
     expect(strip.setRunning(false)).toBe(true)
     expect(strip.render(100)).toEqual([])
     expect(strip.setRunning(false)).toBe(false)
+  })
+
+  it('keeps queued work visible while the turn runs and hides it when the turn settles', () => {
+    const strip = new TodoPanel(createPalette('plain'))
+    strip.setTodos([{ content: 'done', status: 'completed' }, { content: 'next', status: 'pending' }])
+    expect(strip.render(100)).toEqual([])
+    strip.setRunning(true)
+    expect(plain(strip.render(100))).toEqual(['• Todo 1/2 steps', '  ○ next'])
+    strip.setRunning(false)
+    expect(strip.render(100)).toEqual([])
   })
 
   it('lists the active work first, then the next pending steps, capped with a fold row', () => {

@@ -662,6 +662,22 @@ describe('reduceTranscript', () => {
     expect(text).not.toContain('<system-reminder>')
   })
 
+  it('keeps a self-named snapshot section out of its own label and body', () => {
+    const entries: TranscriptEntry[] = [durable('user/message', {
+      content: [{ type: 'text', text: '<system-reminder>\nreconcile the list\n</system-reminder>' }],
+      source: {
+        kind: 'todo-reminder',
+        form: 'snapshot',
+        sections: [{ name: 'todo-reminder', text: 'An open task list has remained unchanged.' }],
+      },
+    }, 1)]
+    const block = reduceTranscript(entries, options).find(item => item.kind === 'context')
+    expect(block).toMatchObject({ kind: 'context', label: 'todo-reminder' })
+    const text = block?.kind === 'context' ? block.text : ''
+    expect(text).toContain('An open task list has remained unchanged.')
+    expect(text).not.toContain('todo-reminder')
+  })
+
   it('marks an empty runtime-context snapshot as cleared', () => {
     const entries: TranscriptEntry[] = [durable('user/message', {
       content: [{ type: 'text', text: '<system-reminder>\nCurrent runtime context: none.\n</system-reminder>' }],

@@ -202,4 +202,21 @@ describe('session event execution reporting', () => {
     emit('session/event', { id: 's1' }, { type: 'tool/result', seq: 5, data: { message: { source: { callId: 'other' }, content: [] } } })
     expect(seen.instantFrames).toBe(2)
   })
+
+  it('paints a program-dispatched todo write at both endpoints', () => {
+    const { emit, seen } = harness()
+    const start = { rootCallId: 'r1', parentCallId: 'r1', subCallId: 'r1:ptc:1', name: 'todo_write', arguments: { todos: [] } }
+    emit('session/event', { id: 's1' }, { type: 'tool/ptc-dispatch-start', seq: 5, data: start })
+    expect(seen.instantFrames).toBe(1)
+    emit('session/event', { id: 's1' }, { type: 'tool/ptc-dispatch', seq: 6, data: { ...start, isError: false, content: [] } })
+    expect(seen.instantFrames).toBe(2)
+  })
+
+  it('leaves other program sub-calls on the paced frame', () => {
+    const { emit, seen } = harness()
+    const call = { rootCallId: 'r1', parentCallId: 'r1', subCallId: 'r1:ptc:1', name: 'read', arguments: { file_path: 'a.ts' } }
+    emit('session/event', { id: 's1' }, { type: 'tool/ptc-dispatch-start', seq: 5, data: call })
+    emit('session/event', { id: 's1' }, { type: 'tool/ptc-dispatch', seq: 6, data: { ...call, isError: false, content: [] } })
+    expect(seen.instantFrames).toBe(0)
+  })
 })

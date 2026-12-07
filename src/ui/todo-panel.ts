@@ -1,6 +1,6 @@
 /**
  * Fixed checklist summary above the prompt: what the Session is working on now
- * and what comes next, while a turn is running and at least one todo is in progress.
+ * and what comes next, while a turn is running and the list still has work left.
  *
  * @module dsh-native-tui/ui/todo-panel
  */
@@ -30,8 +30,9 @@ function sameTasks(left: readonly TodoEntry[], right: readonly TodoEntry[]): boo
  * Render the current todo list as a fixed block above the prompt.
  *
  * Only the work still in flight is repeated here: the transcript card keeps
- * the full history, while this strip stays inside a few rows and always keeps
- * the in-progress task visible by listing those first. A list that just became
+ * the full history, while this strip stays inside a few rows and lists the
+ * in-progress tasks first. Queued work stays visible before the model marks a
+ * task `in_progress`, so a plan cannot vanish mid-turn; a list that just became
  * fully completed keeps its final count for a moment, then leaves.
  */
 export class TodoPanel implements Component {
@@ -81,14 +82,15 @@ export class TodoPanel implements Component {
   }
 
   render(width: number): string[] {
-    if (!this.running) return []
+    if (!this.running || this.tasks.length === 0) return []
     const active = this.tasks.filter(task => task.status === 'in_progress')
-    if (active.length === 0) {
-      if (!this.completed || this.tasks.length === 0) return []
+    const pending = this.tasks.filter(task => task.status === 'pending')
+    if (active.length === 0 && pending.length === 0) {
+      // A list that just finished keeps its count for one beat, then leaves.
+      if (!this.completed) return []
       return this.clip([activityHeading('Todo', this.palette, ' ' + String(this.tasks.length) + '/' + String(this.tasks.length) + ' steps')], width)
     }
     const completed = this.tasks.filter(task => task.status === 'completed').length
-    const pending = this.tasks.filter(task => task.status === 'pending')
     const shown = [...active, ...pending].slice(0, MAX_TASKS)
     const hidden = active.length + pending.length - shown.length
     const rows = [activityHeading('Todo', this.palette, ' ' + String(completed) + '/' + String(this.tasks.length) + ' steps')]
