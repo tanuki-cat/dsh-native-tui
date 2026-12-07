@@ -215,9 +215,12 @@ function contextShape(source: unknown, label: string): ContextShape | undefined 
         text: typeof section.text === 'string' ? section.text : '' }]
     })
     if (sections.length === 0) return { label: label + ' · cleared', text: '' }
+    // A section named after its own source (a todo reminder) repeats the label
+    // and its name line, so keep one of each.
+    const named = sections.map(section => section.name).filter(name => name !== label)
     return {
-      label: clip(label + ' · ' + sections.map(section => section.name).join(', '), 120),
-      text: sections.map(section => section.name + '\n' + section.text).join('\n\n'),
+      label: clip(named.length === 0 ? label : label + ' · ' + named.join(', '), 120),
+      text: sections.map(section => section.name === label ? section.text : section.name + '\n' + section.text).join('\n\n'),
     }
   }
   if (form.form === 'notice' && typeof form.summary === 'string' && form.summary.trim() !== '') {

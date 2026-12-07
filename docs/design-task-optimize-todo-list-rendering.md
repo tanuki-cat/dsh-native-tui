@@ -99,3 +99,30 @@
 - `tests/todo-panel.spec.ts` 新增“只在回合运行时显示”的回归。
 - `scripts/fake-tty-todo-list.mjs` 增加第三次写入（回合结束时仍为 `in_progress`）：断言回合中条带可见，回合结束后的最终帧包含 `Worked for …`、条带消失、transcript 的 `• Todo write 0/1 steps` 卡片保留。四组 PASS。
 - `pnpm check` 通过：146 个测试文件 / 2,173 项测试，类型检查与构建成功。
+
+## 长回合刷新与队列可见（2026-12-07 修复）
+
+现象：固定条在长回合里长时间停在 `• Todo 0/6 steps`（截图 `Working (3m 0s)`，transcript 已推进到实现阶段），被读成“渲染不更新”。
+
+排查：渲染链路没有滞后。
+
+- 当次会话 `native-tui-358c6e2c…` 的 turn 2 共 10m45s / 77 step，`todo/write` 只有 2 条：19:41:18（6 项、首项 `in_progress`）与 19:51:31（6 项全 `completed`），相隔 10m13s。截图时刻 `Working (3m 0s)` 对应 19:43:53，条带显示的就是当时最新整表；用当前代码重放该快照，输出与截图逐行一致。
+- `TurnStatus` 的计时是回合级（`since ??= now`），秒级 ticker 每秒重绘 chrome，因此那一刻并非整屏冻结。
+- 真实 Host 帧探针里同回合连续三次写入分别落在相邻帧（`0/3 → 1/3 → 2/3`），每次写入一帧内生效。
+- 根因：条带只渲染模型写的整表，而 `tool-todo` 的 `config.reminder` 默认关闭、本插件预设只配了 `allowParallelInProgress`，模型在长回合里收不到任何对账提醒，于是整回合只有开头与结尾两次写入。
+
+修复：
+
+1. `presets/{standard,ptc,cordis}.patch.yml` 的 `tool-todo.config` 打开 `reminder: { enabled: true, intervalSteps: 8 }`：清单仍有未完成项且连续 8 个 assistant step 未更新时，Host 在下一步前注入一次对账提醒；`completed` 清单与未挂载 `todo_write` 的场景自动跳过，单条上限沿用 `maxReminderChars` 16K。`minimal` 预设没有 `tool-todo`，不改。
+2. `session-events` 让 `tool/ptc-dispatch-start` / `tool/ptc-dispatch` 且 `name === 'todo_write'` 也走 `scheduleTranscriptNow()`：程序内子调用不产生 `tool/call`，此前清单行只能等 paced 帧，繁忙流下会落后数百毫秒；固定条本身仍由 `todo/write` 立即刷新。
+3. 固定条在“回合运行 + 仍有 pending”时保留队列行（`TodoPanel.render`）：模型暂时没写 `in_progress` 时条带不再整条消失；全完成 2 秒停留、回合结束立即隐藏的语义不变。
+4. `contextShape` 不再为与来源同名的 section 重复 label 与正文首行：提醒行显示为 `◇ context · todo-reminder`，原文只在展开时出现。
+
+验证与验收：
+
+- `tests/todo-panel.spec.ts`：队列可见并在回合结束时隐藏、仅 pending 也显示、空值与非法值仍隐藏。
+- `tests/session-events.spec.ts`：PTC `todo_write` 两端各一次即时帧，其他子调用不触发。
+- `tests/transcript.spec.ts`：同名 section 的 label 与正文去重。
+- `scripts/fake-tty-todo-list.mjs`：新增“仅 pending”写入，实际帧出现 `• Todo 0/1 steps` + `○ Queued task`，回合结束后消失；四配置 PASS。
+- `scripts/fake-tty-todo-reminder.mjs`（新增）：真实 Host + mock 模型连续 8 个 step 不改清单后注入提醒；实际帧出现 `◇ context · todo-reminder`、正文默认折叠、无重复来源名，PASS。
+- `pnpm check` 通过：147 个测试文件 / 2,192 项测试，类型检查与构建成功。

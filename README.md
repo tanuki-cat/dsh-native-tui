@@ -622,6 +622,7 @@ node scripts/fake-tty-tab-status.mjs         # OSC 7501 协商、运行、审批
 node scripts/fake-tty-git-branch.mjs         # 状态行 Git 分支：仓库内显示分支、仓库外不显示
 node scripts/fake-tty-stream-smooth.mjs      # 流式大 chunk
 node scripts/fake-tty-main-screen-scroll.mjs # main-screen 长 transcript
+node scripts/fake-tty-todo-reminder.mjs      # 清单连续 8 个 step 未更新时的对账提醒与折叠上下文行
 node scripts/fake-tty-model-picker.mjs       # /model 选择器与冷/热路径耗时（需网络：查 CodeBuddy 目录）
 node scripts/fake-tty-context.mjs            # /context 占用、点阵、图例与剩余空间（自建 mock provider）
 node scripts/fake-tty-compaction-threshold.mjs # 按模型设置检查线、重载和真实 Host 触发（自建 mock provider）

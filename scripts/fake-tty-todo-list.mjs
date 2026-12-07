@@ -27,6 +27,9 @@ const todos = [
 ]
 const calls = [
   { name: 'todo_write', args: { todos } },
+  // A queued-only list must keep the strip: it is the plan, not just the task
+  // the model happened to mark in progress.
+  { name: 'todo_write', args: { todos: [{ content: 'Queued task', status: 'pending' }] } },
   { name: 'todo_write', args: { todos: [] } },
   // A write that is still `in_progress` when the turn settles: the strip must
   // leave with the receipt instead of claiming work that has stopped.
@@ -68,10 +71,10 @@ async function run(fullscreen, width, theme) {
      if (req.url !== '/v1/responses') { res.writeHead(404); res.end(); return }
      if (raw.includes('Create a concise title')) { respond(res); return }
      served = (JSON.parse(raw).input ?? []).filter(item => item.type === 'function_call_output')
-      // One short pause after the first write leaves a paint between the strip
-      // appearing and the cleared list hiding it again.
+      // One short pause after the early writes leaves a paint between the strip
+      // states the assertions read.
       if (served.length === calls.length) setTimeout(() => respond(res), 2_500)
-      else if (served.length === 1 || served.length === 2) setTimeout(() => respond(res, calls[served.length], served.length), 200)
+      else if (served.length >= 1 && served.length <= 3) setTimeout(() => respond(res, calls[served.length], served.length), 200)
       else respond(res, calls[served.length], served.length)
     })
   })
@@ -127,6 +130,14 @@ async function run(fullscreen, width, theme) {
     assert.ok(stripIndex >= 0 && active > stripIndex && prompt > active, 'the strip must sit above the input with the active task')
     const finalRows = records.at(-1).rawLines.map(strip).map(line => line.trimEnd())
     assert.ok(!finalRows.includes('• Todo 3/5 steps'), 'the strip must hide once no task is in progress')
+    // A list with nothing started still describes the running turn.
+    const queued = records.find(frame => {
+      const lines = frame.rawLines.map(strip).map(line => line.trimEnd())
+      return lines.includes('• Todo 0/1 steps') && lines.includes('  ○ Queued task')
+    })
+    assert.ok(queued !== undefined, 'queued work must stay visible while the turn runs; todo rows: '
+      + JSON.stringify(plain.filter(line => line.includes('Todo')).slice(-20)))
+    assert.ok(!finalRows.includes('• Todo 0/1 steps'), 'the queued strip must leave with the settled turn')
     assert.ok(finalRows.some(line => line.includes('• Todo write 0 steps · cleared')), 'the cleared transcript card must stay visible')
     const liveStrip = records.find(frame => {
       const lines = frame.rawLines.map(strip).map(line => line.trimEnd())

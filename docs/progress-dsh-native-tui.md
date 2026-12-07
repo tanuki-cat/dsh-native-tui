@@ -556,3 +556,15 @@ docs/design-task-feature-dsh-native-tui-host-native.md
 - 全部完成时不再立即隐藏：`TodoPanel` 进入 completed 停留态，显示 `• Todo N/N steps` 约 2 秒（`COMPLETED_LINGER_MS`），到点通过注入的 `requestRender` 主动重绘并隐藏；回合结束、切换会话或重新出现 `in_progress` 会立即取消停留。
 - 接线：`createTerminalSurface` 把 `tui.requestRender()` 传给 `TodoPanel`；计时器调用 `unref()`，不阻止进程退出。
 - 验证：`pnpm check` 通过（147 文件 / 2,188 项测试、类型检查、构建）；`tests/todo-panel.spec.ts` 新增 3 项（停留后隐藏、回合结束立即隐藏、恢复工作时取消）；`fake-tty-todo-list.mjs` 增加第四次全完成写入并延迟 2.5 秒最终回复，断言完成条先出现、2 秒后消失、回合结束仍隐藏；`RESULT PASS 4 configurations`。
+
+## 2026-12-07 · 待办条长回合刷新
+
+- 排查：截图里的 `• Todo 0/6 steps` 不是渲染滞后——当次会话 turn 2（10m45s / 77 step）只有 2 次 `todo_write`（19:41:18、19:51:31，相隔 10m13s），截图时刻 19:43:53 显示的就是最新快照；真实 Host 帧探针中同回合三次写入各占相邻一帧。
+- 修复：
+  - `presets/{standard,ptc,cordis}.patch.yml` 开启 `tool-todo` 的 `reminder`（`enabled: true`、`intervalSteps: 8`），长回合里模型会被提醒对账清单；`minimal` 无 `tool-todo`，不改。
+  - `session-events` 让 `tool/ptc-dispatch[-start]` 的 `todo_write` 也触发 `scheduleTranscriptNow()`，程序子调用的清单行不再等 paced 帧。
+  - 固定条在回合运行且仍有 pending 时保留队列行，不再因暂时没有 `in_progress` 整条消失。
+  - `contextShape` 对与来源同名的 section 去重，提醒行显示为 `◇ context · todo-reminder`。
+- 验证：`pnpm check` 通过（147 文件 / 2,192 项测试、类型检查、构建）；`fake-tty-todo-list.mjs` 四配置 PASS（新增仅 pending 的队列条断言）；新增 `fake-tty-todo-reminder.mjs` PASS（8 个未更新 step 后注入提醒、折叠上下文行、无重复来源名）。
+- 方案：[待办清单卡片渲染](design-task-optimize-todo-list-rendering.md)。
+
