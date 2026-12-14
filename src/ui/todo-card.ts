@@ -46,18 +46,25 @@ export function moreSteps(count: number): string {
  * Read one whole-list snapshot from parsed projection or argument data.
  *
  * A rejected call keeps its arguments verbatim, so every field here is model
- * input. An item that is not an object with a known status and string content
- * is rejected instead of painted as a state the tool never accepted.
+ * input. Match the Host's deployment-independent checks: content is trimmed,
+ * and blank or duplicate entries or unknown keys mean the snapshot was never
+ * accepted.
  * @param value - `todos` value from tool arguments or the session projection.
  * @returns the list, or undefined when the value is not a todo snapshot.
  */
 export function todoItems(value: unknown): readonly TodoEntry[] | undefined {
   if (!Array.isArray(value)) return undefined
   const entries: TodoEntry[] = []
+  const seen = new Set<string>()
   for (const item of value) {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) return undefined
-    const { content, status } = item as Record<string, unknown>
-    if (typeof content !== 'string' || typeof status !== 'string' || !TODO_STATUSES.has(status)) return undefined
+    const record = item as Record<string, unknown>
+    if (Object.keys(record).some(key => key !== 'content' && key !== 'status')) return undefined
+    const { content: rawContent, status } = record
+    if (typeof rawContent !== 'string' || typeof status !== 'string' || !TODO_STATUSES.has(status)) return undefined
+    const content = rawContent.trim()
+    if (content === '' || seen.has(content)) return undefined
+    seen.add(content)
     entries.push({ content, status: status as TodoStatus })
   }
   return entries

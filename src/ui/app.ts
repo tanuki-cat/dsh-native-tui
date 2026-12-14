@@ -28,7 +28,7 @@ import type { CommandContext } from './commands/context.js'
 import { runCommandLine } from './commands/router.js'
 import { cycleReasoningEffort } from './commands/model.js'
 import type { InteractionModeService as ModeService } from '../interaction-modes.js'
-import type { AgentDefaultModelService, LLM, PermissionPresets, SessionProjectionsService, SkillsCatalog } from './commands/services.js'
+import type { AgentDefaultModelService, GoalService, LLM, PermissionPresets, SessionProjectionsService, SkillsCatalog } from './commands/services.js'
 import { openTuiSettings, showHostSettings } from './commands/settings.js'
 import { errorMessage } from './commands/shared.js'
 import { subscribeSessionEvents } from './session-events.js'
@@ -39,6 +39,7 @@ import { consoleTone, holdConsoleOutput, type ConsoleGuard } from './console-gua
 import { wireImageInput } from './image-input.js'
 import type { ContextReportData } from './context-report.js'
 import { SessionDrafts } from './session-drafts.js'
+import { readHealthyProjectionValue, readSessionTitle } from '../runtime/projections.js'
 import { enqueuePrompt, submitDraft } from './prompt-submission.js'
 import { pickStoredSession } from './commands/sessions.js'
 import { AppShutdown, createSignalExit, createTerminalSurface, replaceProcess, reportExitSession, TranscriptFrames } from './app-lifecycle.js'
@@ -73,7 +74,7 @@ export async function startTerminalApp(
   // iTerm2 appends the foreground job's argv[0] to the tab title; a Node
   // process is named `node`, which says nothing about the program.
   process.title = 'dsh'
-  const { terminal, terminalTheme, palette, tui, header, editor, todoPanel, waitStatus, status, renderer } =
+  const { terminal, terminalTheme, palette, tui, header, editor, goalPanel, todoPanel, waitStatus, status, renderer } =
     createTerminalSurface(config)
   /** Host projection of the Session's whole todo list. */
   const projections = host.get('sessionProjections') as SessionProjectionsService | undefined
@@ -162,6 +163,9 @@ export async function startTerminalApp(
   /** Branch of the workspace the row names; cached so a repaint does not re-read Git. */
   const workspaceBranch = createGitBranchReader(undefined, undefined, () => { renderStatus() })
 
+  /** Accepted Session title for the header and terminal tab; absent before one exists. */
+  const activeSessionTitle = (): string | undefined => readSessionTitle(projections, active.agent.session)
+
   /**
    * Name the workspace in the terminal tab.
    *
@@ -169,7 +173,7 @@ export async function startTerminalApp(
    * and the status block repaints on every Session event.
    */
   const syncWindowTitle = (): void => {
-    const next = terminalWindowTitle(title, summaryCwd() ?? '')
+    const next = terminalWindowTitle(title, summaryCwd() ?? '', activeSessionTitle())
     if (next === windowTitle) return
     windowTitle = next
     terminal.setTitle(next)
@@ -309,14 +313,26 @@ export async function startTerminalApp(
   const syncTodo = (todos?: unknown): void => {
     if (shutdown.disposed) return
     if (todos === undefined) {
-      try { todos = projections?.snapshot(active.agent.session, ['todos']).values.todos }
-      catch { todos = undefined }
+      todos = readHealthyProjectionValue(projections, active.agent.session, 'todos')
     }
     // A settled turn rewrites its working row into a receipt, so the strip must
     // leave with it even when the last write still says `in_progress`.
     const changed = todoPanel.setTodos(todos) && working
     const visibility = todoPanel.setRunning(working)
     if (changed || visibility) tui.requestRender()
+  }
+
+  /** Read the live goal (durable phase plus process-local activation) into the fixed strip. */
+  const syncGoal = (): void => {
+    if (shutdown.disposed) return
+    let goal: unknown
+    try {
+      goal = (host.get('goals') as GoalService | undefined)?.get(active.agent)
+    }
+    catch (error) {
+      debug('goal read failed: ' + errorMessage(error))
+    }
+    if (goalPanel.setGoal(goal)) tui.requestRender()
   }
 
   // The chrome rows are deduplicated: an identical repaint only costs the fold.
@@ -332,6 +348,7 @@ export async function startTerminalApp(
     renderStatusRows(statusRows.rows, palette, {
       title,
       sessionId: active.id,
+      sessionTitle: activeSessionTitle(),
       cwd: cwd ?? 'Workspace unavailable',
       gitBranch: cwd === undefined ? undefined : workspaceBranch(cwd),
       running: active.agent.status === 'running',
@@ -397,6 +414,7 @@ export async function startTerminalApp(
       scheduleTranscriptNow: () => frames.scheduleNow(),
       renderStatus,
       syncTodo,
+      syncGoal,
       beginAttempt: (id, turn, step) => { attemptPositions.set(id, { turn, step }) },
       endAttempt: id => { attemptPositions.delete(id) },
       nextLiveSeq: () => { liveSeq += 1; return liveSeq },
@@ -421,6 +439,7 @@ export async function startTerminalApp(
     scheduleTranscript(true)
     renderStatus()
     syncTodo()
+    syncGoal()
   }
 
   const clearSubscriptions = (): void => {
@@ -429,6 +448,7 @@ export async function startTerminalApp(
     clearWait()
     // The leaving Session must not leave its plan above the next prompt.
     todoPanel.setTodos(undefined)
+    goalPanel.setGoal(undefined)
   }
 
   /** Cancellation binding one Host interaction to the terminal and the Session on screen. */

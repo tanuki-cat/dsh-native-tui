@@ -15,6 +15,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { resumeHostSession, type HostSession } from '../../runtime/agent.js'
 import { runCodebuddyCommand, type CodeBuddyCommandDeps } from '../../runtime/codebuddy-command.js'
 import { codexCommand } from './codex.js'
+import { cuaCommand } from './cua.js'
 import { loginCommand } from './login.js'
 import type { CodeBuddyService } from '../../codebuddy.js'
 import { INIT_AGENTS_PROMPT } from '../../runtime/init-prompt.js'
@@ -34,7 +35,7 @@ import { pluginsCommand } from './plugins.js'
 import { providerCommand } from './provider.js'
 import { agentsCommand, jobsCommand, permissionsCommand } from './runtime-status.js'
 import { helpCommand, statusCommand } from './session.js'
-import { sessionsCommand } from './sessions.js'
+import { forkCommand, renameCommand, sessionsCommand } from './sessions.js'
 import { settingsCommand } from './settings.js'
 import { skillCommand } from './skills.js'
 import { modeCommand } from './mode.js'
@@ -210,6 +211,12 @@ async function dispatchCommandLine(line: string, deps: CommandRouterDeps): Promi
         await deps.switchTo(() => resumeHostSession(ctx().host, args as SessionId))
       }
       return
+    case 'rename':
+      await renameCommand(ctx(), args)
+      return
+    case 'fork':
+      await forkCommand(ctx(), args, deps.switchTo)
+      return
     case 'model':
       await modelCommand(ctx(), args)
       return
@@ -222,6 +229,9 @@ async function dispatchCommandLine(line: string, deps: CommandRouterDeps): Promi
     case 'permission':
     case 'permissions':
       await permissionsCommand(ctx(), args)
+      return
+    case 'cua':
+      await cuaCommand(ctx(), args)
       return
     case 'jobs':
       jobsCommand(ctx(), args)

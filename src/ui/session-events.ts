@@ -42,6 +42,8 @@ export interface SessionEventsHost {
   readonly renderStatus: () => void
   /** Push the latest todo snapshot into the fixed strip; omitted re-reads the projection. */
   readonly syncTodo: (todos?: unknown) => void
+  /** Re-read the durable goal and process-local activation for the fixed Goal strip. */
+  readonly syncGoal: () => void
   /** Record a live attempt's turn/step so its chunks are attributed correctly. */
   readonly beginAttempt: (attemptId: string, turn: number, step: number) => void
   /** Forget a finished attempt. */
@@ -70,9 +72,16 @@ export function subscribeSessionEvents(host: SessionEventsHost): () => void {
       if (session.id !== host.sessionId()) return
       const todos = changes.find(change => change.key === 'todos')
       if (todos !== undefined) host.syncTodo(todos.val)
-      if (changes.some(change => ['contextPressure', 'contextBreakdown', 'sessionStats', 'workingDirectory'].includes(change.key))) host.renderStatus()
+      if (changes.some(change => change.key === 'goal')) host.syncGoal()
+      if (changes.some(change => ['contextPressure', 'contextBreakdown', 'sessionStats', 'workingDirectory', 'title'].includes(change.key))) host.renderStatus()
     }))
   }
+  // Activation is process-local and not part of the durable goal projection.
+  own((host.host as unknown as {
+    on(name: 'goal/activation-changed', callback: (payload: { readonly sessionId?: unknown }) => void): () => void
+  }).on('goal/activation-changed', (payload) => {
+    if (payload.sessionId === host.sessionId()) host.syncGoal()
+  }))
 
   own(host.host.on('session/event', (session, event) => {
     if (session.id !== host.sessionId()) return
@@ -121,6 +130,7 @@ export function subscribeSessionEvents(host: SessionEventsHost): () => void {
       const data = event.data as { readonly turn: number; readonly files: readonly PresentedFileView[] }
       host.notice(formatDeliverables([{ turn: data.turn, files: data.files }]))
     }
+    if ((event.type as string) === 'session/title') host.renderStatus()
     if ((event.type as string) === 'llm/retry') {
       const data = event.data as {
         readonly retry?: unknown

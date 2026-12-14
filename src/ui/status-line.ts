@@ -32,6 +32,8 @@ export interface StatusRows {
 export interface StatusInput {
   readonly title: string
   readonly sessionId: string
+  /** Accepted Session title from the `title` projection; absent before one exists. */
+  readonly sessionTitle?: string
   readonly cwd: string
   /** Branch of the workspace's repository; absent when the directory is outside Git. */
   readonly gitBranch?: string
@@ -117,8 +119,10 @@ export function renderStatusRows(
   fold?: MetricsFold,
 ): void {
   const label = (value: string): string => sanitizeTerminalText(value).replace(/[\n\t]/gu, ' ').trim()
+  const product = palette.bold(label(input.title))
+  const sessionTitle = input.sessionTitle === undefined ? '' : label(input.sessionTitle)
   rows.header.setText(
-    palette.bold(label(input.title)) + '\n'
+    (sessionTitle === '' ? product : product + palette.dim(' · ') + palette.bold(sessionTitle)) + '\n'
     + palette.dim(label(input.sessionId)),
   )
   const state = input.running
@@ -225,6 +229,16 @@ export function workspacePath(cwd: string, home = homedir()): string {
 
 /** Longest workspace label woven into the terminal window title. */
 const WINDOW_TITLE_WORKSPACE_CHARS = 48
+/** Longest Session title woven into the terminal window title. */
+const WINDOW_TITLE_SESSION_CHARS = 48
+
+/** Bound one window-title segment without splitting a surrogate pair. */
+function clipWindowTitle(value: string, max: number): string {
+  if (value.length <= max) return value
+  const end = max - 1
+  const last = value.charCodeAt(end - 1)
+  return value.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end) + '…'
+}
 
 /**
  * Terminal window title naming the workspace this session edits.
@@ -235,23 +249,22 @@ const WINDOW_TITLE_WORKSPACE_CHARS = 48
  * how pi titles its tabs (`π − <workspace>`).
  * @param title - configured product title.
  * @param cwd - workspace directory the session runs in.
+ * @param sessionTitle - accepted Session title, when one exists.
  * @returns one single-line title, safe for an OSC 0 sequence.
  */
-export function terminalWindowTitle(title: string, cwd: string): string {
+export function terminalWindowTitle(title: string, cwd: string, sessionTitle?: string): string {
   // OSC 0 is terminated by BEL, so control characters would truncate the title
   // or inject a second sequence; the label is flattened to visible text.
   const clean = (text: string): string => text.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').trim()
   const product = clean(title)
   const workspace = clean(cwd).replace(/[\\/]+$/u, '').split(/[\\/]/u).at(-1) ?? ''
-  const label = workspace.length <= WINDOW_TITLE_WORKSPACE_CHARS
-    ? workspace
-    : (() => {
-        const end = WINDOW_TITLE_WORKSPACE_CHARS - 1
-        const last = workspace.charCodeAt(end - 1)
-        return workspace.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end) + '…'
-      })()
-  if (label === '') return product
-  return product === '' ? label : product + ' · ' + label
+  const parts: string[] = []
+  if (product !== '') parts.push(product)
+  const session = sessionTitle === undefined ? '' : clean(sessionTitle)
+  if (session !== '') parts.push(clipWindowTitle(session, WINDOW_TITLE_SESSION_CHARS))
+  const label = clipWindowTitle(workspace, WINDOW_TITLE_WORKSPACE_CHARS)
+  if (label !== '') parts.push(label)
+  return parts.join(' · ')
 }
 
 /** Read the session's preset through the host registry. */

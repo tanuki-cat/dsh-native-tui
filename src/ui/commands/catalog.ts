@@ -11,7 +11,8 @@ import type { CommandSuggestion } from '../autocomplete.js'
 
 /** `/help` rows, one line per command family. */
 export const HELP_LINES: readonly string[] = [
-  '/help · /new · /init · /sessions · /resume [id] · /status · /context [threshold [percent] | summary [event-seq]] · /clear',
+  '/help · /new · /init · /sessions · /resume [id] · /rename <title> · /fork [event-seq] · /status · /context [threshold [percent] | summary [event-seq]] · /clear',
+  '/fork [event-seq] · branch the current session at a completed turn (default: latest) and switch to the child',
   '/skill [<name>|list [page]|read <name>] · stage a skill call, review the catalog, or read one',
   '/skill:<name> [instructions] · invoke a skill, including names shared with commands',
   'Ctrl+N: new/blank session · Alt+S: switch session (keep draft and attachments)',
@@ -22,6 +23,7 @@ export const HELP_LINES: readonly string[] = [
   '/cancel · /model [provider/model] · /reasoning [effort|default|map] · /provider [add|list|edit|models|remove <route>]',
   '/mcp [add|list|reload [name]|probe <name>|remove <name>|auth <name>|signout <name>]',
   '/mode [manual|accept-edits|plan|auto|off] · /permissions [preset]',
+  '/cua [status|permission|settings|reset] · Computer Use system permissions and saved application decisions',
   '/jobs [kill <id>] · /agents · /preset [id]',
   '/plugins [list|market [q]|inspect <spec>|install <spec>|remove <bundle>|versions <bundle>|update <bundle> [version] [git-spec]|enable <id>|disable <id>] · /exit',
   '/workspaces [new|use|pin|unpin|archive|unarchive|archive-all]',
@@ -30,7 +32,7 @@ export const HELP_LINES: readonly string[] = [
   '/files [path] · /changes [diff <index>] · /deliverables [panel|open|reveal <index>]',
   '/tools · /tool <index> · /diff [index] · /exit',
   '/attach <path>|paste|preview <i>|list|clear · /attachments · /exit',
-  '/login · 引导选择登录平台（CodeBuddy / Codex / DeepSeek 官方，DeepSeek 官方待实现）',
+  '/login · 引导选择登录平台（CodeBuddy / Codex / DeepSeek 官方）',
   '/codebuddy [status|login|logout|models [refresh]|quota|checkin|prompt [show|reset]|doctor]',
   '/codex [status|setup|login [browser|device]|logout|models [refresh]]',
   '@@<query> references another session · /exit',
@@ -43,6 +45,8 @@ export const LOCAL_COMMANDS: readonly CommandSuggestion[] = [
   { name: 'init', description: 'create a project-level AGENTS.md contributor guide' },
   { name: 'sessions', description: 'list persisted sessions' },
   { name: 'resume', description: 'resume a session', input: { hint: 'session-id' } },
+  { name: 'rename', description: 'rename the current session', input: { hint: '<title>' } },
+  { name: 'fork', description: 'branch the current session at a completed turn', input: { hint: '[event-seq]' } },
   { name: 'status', description: 'show session, model, and preset' },
   { name: 'context', description: 'show context usage and compaction', keepExactSubmit: true, subcommands: [
     { name: 'threshold', description: 'configure the selected model’s automatic compaction threshold', hint: '[percent]' },
@@ -66,6 +70,12 @@ export const LOCAL_COMMANDS: readonly CommandSuggestion[] = [
     { name: 'off', description: 'use native DSH permissions without TUI mode policies' },
   ] },
   { name: 'permissions', description: 'select native DSH permissions (sandbox and approval)', keepExactSubmit: true, input: { hint: '[preset]' } },
+  { name: 'cua', description: 'show Computer Use permissions, or request/reset a saved decision', keepExactSubmit: true, input: { hint: '[status|permission|settings|reset]' }, subcommands: [
+    { name: 'status', description: 'show system permissions and saved application decisions' },
+    { name: 'permission', description: 'request a system permission (macOS)', hint: '<accessibility|screen-recording>' },
+    { name: 'settings', description: 'open System Settings for a permission (macOS)', hint: '<accessibility|screen-recording>' },
+    { name: 'reset', description: 'clear a saved application decision so it asks again', hint: '<index>' },
+  ] },
   { name: 'preset', description: 'select the preset for the current or next session', input: { hint: 'id' } },
   { name: 'workspaces', description: 'list/create/use/pin/archive workspaces', subcommands: [
     { name: 'new', description: 'create a workspace session', hint: '<path>' },
@@ -117,7 +127,7 @@ export const LOCAL_COMMANDS: readonly CommandSuggestion[] = [
     { name: 'auth', description: 'authorize an OAuth server', hint: '<name>' },
     { name: 'signout', description: 'remove a saved OAuth grant', hint: '<name>' },
   ] },
-  { name: 'login', description: '引导选择登录平台（DeepSeek 官方待实现）' },
+  { name: 'login', description: '引导选择登录平台（CodeBuddy / Codex / DeepSeek 官方）' },
   { name: 'codebuddy', description: 'CodeBuddy / WorkBuddy sign-in, models and credits', input: { hint: '[status|login|logout|models [refresh]|quota|checkin|prompt [show|reset]|doctor]' }, subcommands: [
     { name: 'status', description: 'sign-in state, token rotation, catalogue' },
     { name: 'login', description: 'open the browser sign-in', hint: '[cn|en|all]' },

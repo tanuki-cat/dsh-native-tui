@@ -90,8 +90,8 @@ describe('terminal application lifecycle', () => {
   it('disposes the started terminal when lifecycle registration fails', async () => {
     const app = fakeApp()
     startTerminalApp.mockResolvedValue(app)
-    // The two pre-terminal effects register first; the lifecycle one is third.
-    const { ctx } = fakeContext({ failEffect: 3 })
+    // The three pre-terminal effects register first; the lifecycle one is fourth.
+    const { ctx } = fakeContext({ failEffect: 4 })
     await expect(apply(ctx as never, {} as never)).rejects.toThrow('effect registration failed')
     expect(app.dispose).toHaveBeenCalledOnce()
   })

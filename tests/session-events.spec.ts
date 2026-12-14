@@ -9,6 +9,7 @@ import type { TurnEndReason } from '@deepseek-ai/dsh-session/types'
 interface Recorded {
   readonly statuses: number
   readonly todosSyncs: number
+  readonly goalSyncs: number
   readonly todoValues: unknown[]
   readonly instantFrames: number
   readonly begins: number
@@ -22,7 +23,7 @@ interface Recorded {
 /** Wire the subscriber to a recording stub bus. */
 function harness(projections?: unknown): { emit: (name: string, ...args: unknown[]) => void; seen: Recorded; dispose: () => void } {
   const handlers = new Map<string, Array<(...args: unknown[]) => void>>()
-  const seen = { statuses: 0, todosSyncs: 0, todoValues: [] as unknown[], instantFrames: 0, begins: 0, retries: [] as WaitRetry[], ends: 0, endings: [] as TurnEndReason[], entries: [] as TranscriptEntry[], notices: [] as string[] }
+  const seen = { statuses: 0, todosSyncs: 0, goalSyncs: 0, todoValues: [] as unknown[], instantFrames: 0, begins: 0, retries: [] as WaitRetry[], ends: 0, endings: [] as TurnEndReason[], entries: [] as TranscriptEntry[], notices: [] as string[] }
   const host: SessionEventsHost = {
     host: {
       on: (name: string, handler: (...args: unknown[]) => void) => {
@@ -41,6 +42,7 @@ function harness(projections?: unknown): { emit: (name: string, ...args: unknown
     scheduleTranscriptNow: () => { seen.instantFrames += 1 },
     renderStatus: () => { seen.statuses += 1 },
     syncTodo: (todos?: unknown) => { seen.todosSyncs += 1; seen.todoValues.push(todos) },
+    syncGoal: () => { seen.goalSyncs += 1 },
     beginAttempt: () => {},
     endAttempt: () => {},
     nextLiveSeq: () => 1,
@@ -161,7 +163,7 @@ describe('session event execution reporting', () => {
     const listeners = new Set<Listener>()
     const projections = {
       onEventChanged: (listener: Listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
-      snapshot: () => ({ values: {} }),
+      getProjections: () => ({ values: {} }),
     }
     const { seen } = harness(projections)
     const publish = (id: string, key: string): void => {
@@ -182,6 +184,26 @@ describe('session event execution reporting', () => {
     emit('session/event', { id: 's1' }, { type: 'turn/start', seq: 1, data: { turn: 1 } })
     emit('session/event', { id: 's1' }, { type: 'turn/end', seq: 2, data: { turn: 1, reason: { kind: 'completed' } } })
     expect(seen.todosSyncs).toBe(2)
+  })
+
+  it('re-reads the goal strip on goal projection and activation changes', () => {
+    type Listener = (session: { id: string }, changes: ReadonlyArray<{ key: string; val: unknown }>, seq: number) => void
+    const listeners = new Set<Listener>()
+    const projections = {
+      onEventChanged: (listener: Listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+      getProjections: () => ({ values: {} }),
+    }
+    const { emit, seen } = harness(projections)
+    for (const listener of listeners) listener({ id: 's1' }, [{ key: 'goal', val: null }], 1)
+    expect(seen.goalSyncs).toBe(1)
+    for (const listener of listeners) listener({ id: 'other' }, [{ key: 'goal', val: null }], 1)
+    expect(seen.goalSyncs).toBe(1)
+    emit('goal/activation-changed', { sessionId: 'other' })
+    expect(seen.goalSyncs).toBe(1)
+    emit('goal/activation-changed', { sessionId: 's1' })
+    expect(seen.goalSyncs).toBe(2)
+    for (const listener of listeners) listener({ id: 's1' }, [{ key: 'contextPressure', val: null }], 2)
+    expect(seen.goalSyncs).toBe(2)
   })
 
   it('pushes a todo write straight into the strip and paints it without the pacer', () => {

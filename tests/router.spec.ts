@@ -130,6 +130,22 @@ describe('command router', () => {
     expect(h.notices).toEqual([{ tone: 'warning', text: 'Usage: /reload' }])
   })
 
+  it('routes /rename and /cua to their local handlers', async () => {
+    const rename = harness()
+    await runCommandLine('/rename Release notes', rename.deps)
+    expect(rename.notices).toEqual([{ tone: 'warning', text: 'Session titles are unavailable in this profile.' }])
+    const cua = harness()
+    await runCommandLine('/cua', cua.deps)
+    expect(cua.notices[0]?.tone).toBe('warning')
+    expect(cua.notices[0]?.text).toContain('Computer Use is disabled')
+  })
+
+  it('routes /fork to the local handler', async () => {
+    const h = harness()
+    await runCommandLine('/fork nope', h.deps)
+    expect(h.notices).toEqual([{ tone: 'warning', text: 'Usage: /fork [event-seq] (omit it to branch from the latest completed turn)' }])
+  })
+
   it('clears the transcript through the injected callback', async () => {
     const h = harness()
     await runCommandLine('/clear', h.deps)

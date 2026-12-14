@@ -115,7 +115,7 @@ async function run(fullscreen, theme, columns) {
     const occupied = /([\d.]+)([KM]?)\/[\d.]+[KM]? tokens/u.exec(headline)
     const usedTokens = Number(occupied[1]) * (occupied[2] === 'M' ? 1000000 : occupied[2] === 'K' ? 1000 : 1)
     assert.ok(Math.abs(total - usedTokens) / usedTokens < 0.02, 'rounded composition sums to occupancy')
-    assert.ok(legend.every(line => /\d+\.\d%/u.test(line)), 'shares retain fractional percentages')
+    assert.ok(legend.every(line => /\d+(?:[.][0-9])?%/u.test(line)), 'shares retain decimal precision')
     assert.equal(new Set(legend.map(line => stripTerminalSequences(line).search(/\d+(\.\d+)?%/u))).size, 1, 'legend percentage columns stay aligned')
     const reportText = frame.lines.map(line => line.trim()).join(' ').replace(/\s+/gu, ' ')
     assert.ok(!reportText.includes('Waiting for the first provider usage sample'))

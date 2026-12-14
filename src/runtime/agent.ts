@@ -17,6 +17,8 @@ import {
   type ContextPressureState,
 } from './metrics.js'
 import { NATIVE_TUI_SESSION_ID_PREFIX } from './session-list.js'
+import { healthyProjectionValues, type ProjectionReader } from './projections.js'
+import { latestCompletedPrefixBoundary } from './session-fork.js'
 
 /** One live Host Agent and its owned handle. */
 export interface HostSession {
@@ -59,9 +61,7 @@ export function sessionAgentPreset(session: Session): string | undefined {
 }
 
 /** Projection reads narrowed to the one key the context segment needs. */
-export interface ContextPressureReader {
-  snapshot(session: Session, keys?: readonly string[]): { readonly values: Readonly<Record<string, unknown>> }
-}
+export interface ContextPressureReader extends ProjectionReader {}
 
 /**
  * Read the token meter's context state through its projections. The automatic
@@ -85,7 +85,11 @@ export function readContextMeter(
   fallbackReservedTokens: number | undefined,
   values?: Readonly<Record<string, unknown>>,
 ): { readonly window: number | undefined; readonly reading: ContextMeterReading | undefined } {
-  const state = (values ?? projections?.snapshot(session, ['contextPressure']).values)?.contextPressure as ContextPressureState | undefined
+  const snapshot = values ?? (() => {
+    const read = projections?.getProjections(session, ['contextPressure'])
+    return read === undefined ? undefined : healthyProjectionValues(read)
+  })()
+  const state = snapshot?.contextPressure as ContextPressureState | undefined
   if (state === undefined || state === null || typeof state !== 'object') return { window: undefined, reading: undefined }
   const tokens = projectedContextTokens(state)
   const reserved = sessionReservedCompletionTokens(session) ?? fallbackReservedTokens
@@ -160,7 +164,11 @@ export function readContextBreakdown(
   occupancyTokens?: number,
   values?: Readonly<Record<string, unknown>>,
 ): ContextBreakdown | undefined {
-  const state = (values ?? projections?.snapshot(session, ['contextBreakdown']).values)?.contextBreakdown as ContextBreakdownState | undefined
+  const snapshot = values ?? (() => {
+    const read = projections?.getProjections(session, ['contextBreakdown'])
+    return read === undefined ? undefined : healthyProjectionValues(read)
+  })()
+  const state = snapshot?.contextBreakdown as ContextBreakdownState | undefined
   const raw = contextBreakdown(state)
   if (raw === undefined) return undefined
   return rebaseComposition(raw, occupancyTokens, unreplayedReasoningTokens(session)) ?? raw
@@ -283,6 +291,63 @@ export async function resumeHostSession(ctx: Context, id: SessionId): Promise<Ho
     setup: async (agentCtx: Context, agent: Agent) => {
       installModelSelection(agentCtx)
       if (presets !== undefined) await presets.mount(agentCtx, await restoredPreset(presets, agent))
+    },
+  })
+  return wrap(handle)
+}
+
+/** The minimal forkable data face of a live Session (from @deepseek-ai/dsh-session-data). */
+interface ForkableSessionData {
+  fork(childId: SessionId, options: {
+    readonly at: number
+    readonly meta: { readonly parentSession?: SessionId; readonly agentPreset?: string }
+  }): Promise<unknown>
+}
+
+/**
+ * Fork a live Session into an owned child Agent without the Web Session
+ * controller: its fork creates an unowned agent handle and a `session-*` id,
+ * neither of which fits terminal ownership and switching.
+ *
+ * The child gets the terminal id prefix, the same preset mounted by the source
+ * Session, and a durable parent link. An omitted boundary is the latest
+ * completed-turn prefix.
+ * @param ctx - Host context carrying agents and the preset registry.
+ * @param source - live source Session whose event prefix is copied.
+ * @param atSeq - exact inclusive source event seq, already validated as a number.
+ * @returns the owned child handle, ready to switch to.
+ */
+export async function forkHostSession(ctx: Context, source: HostSession, atSeq?: number): Promise<HostSession> {
+  const events = await source.agent.session.readEvents()
+  let boundary: number | undefined
+  if (atSeq === undefined) {
+    boundary = latestCompletedPrefixBoundary(events)
+    if (boundary === undefined) throw new Error('session "' + source.id + '" has no completed turn to fork from')
+  }
+  else {
+    const event = events[atSeq]
+    if (event === undefined || event.seq !== atSeq) {
+      throw new Error('event ' + String(atSeq) + ' does not exist in session "' + source.id + '"')
+    }
+    boundary = atSeq
+  }
+  const presets = presetsOf(ctx)
+  const preset = presets === undefined ? undefined : await restoredPreset(presets, source.agent)
+  const childId = SessionId(NATIVE_TUI_SESSION_ID_PREFIX + randomUUID())
+  const data = (source.agent.session as unknown as { readonlyView(): ForkableSessionData }).readonlyView()
+  const child = await data.fork(childId, {
+    at: boundary,
+    meta: {
+      ...(preset === undefined ? {} : { agentPreset: preset }),
+      parentSession: source.id,
+    },
+  })
+  const handle = await ctx.agents.createFromData(child as never, {
+    mode: 'create',
+    agentOptions: defaultSelection(ctx),
+    setup: async (agentCtx: Context) => {
+      installModelSelection(agentCtx)
+      if (preset !== undefined) await presets?.mount(agentCtx, preset)
     },
   })
   return wrap(handle)

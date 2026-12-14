@@ -662,6 +662,22 @@ describe('reduceTranscript', () => {
     expect(text).not.toContain('<system-reminder>')
   })
 
+  it('renders a latest-reminder snapshot as context instead of a user message', () => {
+    const line = '2026-12-14,星期一,,Web,中文'
+    const entries: TranscriptEntry[] = [durable('user/message', {
+      content: [{ type: 'text', text: '<system-reminder>\n' + line + '\n</system-reminder>' }],
+      source: { kind: 'latest-reminder', form: 'snapshot', sections: [{ name: 'latest-reminder', text: line }] },
+    }, 1)]
+    const blocks = reduceTranscript(entries, options)
+    expect(blocks).toHaveLength(1)
+    expect(blocks[0]).toMatchObject({ kind: 'context', label: 'latest-reminder' })
+    const block = blocks[0]!
+    expect(block.kind === 'context' ? block.text : '').toBe(line)
+    const rendered = renderTranscriptBlock(block, options).render(100).join('\n')
+    expect(rendered).toContain('◇ context · latest-reminder')
+    expect(blocks.some(item => item.kind === 'user')).toBe(false)
+  })
+
   it('keeps a self-named snapshot section out of its own label and body', () => {
     const entries: TranscriptEntry[] = [durable('user/message', {
       content: [{ type: 'text', text: '<system-reminder>\nreconcile the list\n</system-reminder>' }],

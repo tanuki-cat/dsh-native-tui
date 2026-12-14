@@ -27,12 +27,17 @@ const todos = [
 /** Text the Host injects before a step once the list stayed unchanged. */
 const reminderText = 'An open task list has remained unchanged'
 /** Configured steps between reminders, read from the preset this probe boots. */
-const interval = Number(/intervalSteps:\s*(\d+)/u.exec(readFileSync(join(repo, 'presets/standard.patch.yml'), 'utf8'))?.[1])
+const intervalFrom = preset => {
+  const interval = Number(/intervalSteps:\s*(\d+)/u.exec(readFileSync(join(repo, 'presets/' + preset + '.patch.yml'), 'utf8'))?.[1])
+  if (!Number.isSafeInteger(interval) || interval < 1) throw new Error('preset ' + preset + ' has no valid Todo reminder interval')
+  return interval
+}
 
-async function run() {
+async function run(preset) {
   const root = mkdtempSync(join(tmpdir(), 'dsh-native-tui-reminder-'))
   const profile = join(root, 'profiles/tui'), workspace = join(root, 'workspace'), log = join(root, 'frames.jsonl')
-  const label = 'todo-reminder'
+  const interval = intervalFrom(preset)
+  const label = 'todo-reminder ' + preset
   let steps = 0, answered = false
   const respond = (res, call) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' })
@@ -64,9 +69,13 @@ async function run() {
       // step after the Host injected it, so answer the moment it is visible.
       if (raw.includes(reminderText)) { answered = true; respond(res); return }
       steps += 1
-      const call = steps === 1
-        ? { name: 'todo_write', args: { todos } }
-        : { name: 'read', args: { file_path: 'package.json' } }
+      const call = preset === 'ptc'
+        ? { name: 'run_code', args: { description: 'Todo reminder probe', code: steps === 1
+            ? 'await tools.todo_write({ todos: ' + JSON.stringify(todos) + ' })'
+            : '1 + 1' } }
+        : steps === 1
+          ? { name: 'todo_write', args: { todos } }
+          : { name: 'read', args: { file_path: 'package.json' } }
       // The checklist never changes, so only the reminder can end this turn.
       if (steps > interval + 8) { respond(res); return }
       setTimeout(() => respond(res, call), 30)
@@ -85,12 +94,15 @@ async function run() {
       '- id: llm-pi-ai', '  config:', '    providers:', '      mock:', '        api: openai-responses',
       '        baseURL: http://127.0.0.1:' + server.address().port + '/v1', '        apiKeyEnv: MOCK_API_KEY',
       '        models:', '          - id: reminder-model', '            contextWindow: 128000', '            maxTokens: 4096',
-      '- id: native-tui', '  config:', '    agentPreset: standard', '    fullscreen: false', '    theme: dark',
+      '- id: native-tui', '  config:', '    agentPreset: ' + preset, '    fullscreen: false', '    theme: dark',
       '- id: agent-default-model', '  config:', '    provider: mock', '    model: reminder-model', '',
     ].join('\n'))
     const env = { ...process.env, DSH_HOME: root, DSH_AGENTS_HOME: join(root, 'agents'), DSH_BUNDLED_SKILL_DIR: join(root, 'bundled'),
       MOCK_API_KEY: 'dummy', TERM: 'xterm-256color', FAKE_TTY_COLUMNS: '100', FAKE_TTY_GEOMETRY_LOG: log, FAKE_TTY_FRAME_SNAPSHOT: '1' }
     delete env.DSH_PERMISSION_MODE; delete env.DSH_TOOLS_MODE
+    // PTC runs its program in a child Node process. Full access keeps this
+    // local probe independent of the machine's sandbox-exec availability.
+    if (preset === 'ptc') env.DSH_PERMISSION_MODE = 'danger-full-access'
     child = spawn(process.execPath, ['--import', join(repo, 'scripts/fake-tty-chrome-trace.mjs'), join(repo, 'scripts/fake-tty-entry.mjs'), '--profile', 'tui'],
       { cwd: workspace, env, stdio: ['pipe', 'pipe', 'pipe'] })
     closed = once(child, 'close')
@@ -105,9 +117,13 @@ async function run() {
     }
     await waitFor(() => strip(out).includes('● Ready'), 'startup')
     child.stdin.write('track the checklist\r')
-    await waitFor(() => answered && strip(out).includes('REMINDER SEEN'), 'reminder')
+    await waitFor(() => answered && strip(out).includes('REMINDER SEEN')
+      && frames().some(frame => frame.lines.some(line => line.includes('◇ context · todo-reminder'))), 'reminder')
     const rows = frames().flatMap(frame => frame.rawLines.map(strip).map(line => line.trimEnd()))
     assert.ok(rows.some(row => row === '• Todo 0/2 steps'), 'the strip must show the written checklist')
+    const remindersPerFrame = frames().map(frame => frame.lines.filter(line => line.includes('◇ context · todo-reminder')).length)
+    assert.ok(remindersPerFrame.includes(1), 'the reminder must render as one context row')
+    assert.ok(remindersPerFrame.every(count => count <= 1), 'the reminder must not be duplicated: ' + JSON.stringify(remindersPerFrame))
     assert.ok(rows.some(row => row.includes('◇ context · todo-reminder')), 'the reminder must render as one compact context row; rows: '
       + JSON.stringify(rows.filter(row => row.includes('context')).slice(-10)))
     assert.ok(rows.some(row => row.includes('An open task list has remained unchanged')) === false,
@@ -118,7 +134,7 @@ async function run() {
     child.stdin.write('\u0004')
     const [code, signal] = await closed
     assert.equal(code, 0); assert.equal(signal, null)
-    console.log(label + ' PASS: unchanged checklist triggers the preset reminder after ' + String(interval)
+  console.log(label + ' PASS: unchanged checklist triggers the preset reminder after ' + String(interval)
       + ' steps, rendered as one collapsed context row')
   } catch (error) {
     console.error(label, 'stdout', strip(out).slice(-4000), 'stderr', err.slice(-2000))
@@ -135,4 +151,5 @@ async function run() {
   }
 }
 
-await run()
+for (const preset of ['standard', 'ptc']) await run(preset)
+console.log('RESULT PASS standard + ptc')

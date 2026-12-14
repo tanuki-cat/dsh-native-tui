@@ -90,7 +90,7 @@ describe('TuiAutocompleteProvider', () => {
     const completion = provider([], [], [], LOCAL_COMMANDS)
     const suggestions = await completion.getSuggestions(['/log'], 0, 4, { signal })
     expect(suggestions?.items).toEqual([{
-      value: '/login', label: '/login', description: '引导选择登录平台（DeepSeek 官方待实现）',
+      value: '/login', label: '/login', description: '引导选择登录平台（CodeBuddy / Codex / DeepSeek 官方）',
     }])
     expect(await completion.getSuggestions(['/login '], 0, 7, { signal })).toBeNull()
     const command = LOCAL_COMMANDS.find(item => item.name === 'login')

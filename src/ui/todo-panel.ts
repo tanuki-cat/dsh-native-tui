@@ -33,7 +33,8 @@ function sameTasks(left: readonly TodoEntry[], right: readonly TodoEntry[]): boo
  * the full history, while this strip stays inside a few rows and lists the
  * in-progress tasks first. Queued work stays visible before the model marks a
  * task `in_progress`, so a plan cannot vanish mid-turn; a list that just became
- * fully completed keeps its final count for a moment, then leaves.
+ * fully completed while the turn is running keeps its final count for a
+ * moment, then leaves.
  */
 export class TodoPanel implements Component {
   private tasks: readonly TodoEntry[] = []
@@ -55,7 +56,10 @@ export class TodoPanel implements Component {
     const tasks = todoItems(value) ?? []
     if (sameTasks(this.tasks, tasks)) return false
     this.tasks = tasks
-    this.completed = tasks.length > 0 && tasks.every(task => task.status === 'completed')
+    // A snapshot that was already complete when the turn was idle (for example
+    // the lingering projection after attaching to a stored Session) is history,
+    // not a completion that just happened in this turn.
+    this.completed = this.running && tasks.length > 0 && tasks.every(task => task.status === 'completed')
     if (this.completed) this.scheduleHide()
     else this.clearTimer()
     return true

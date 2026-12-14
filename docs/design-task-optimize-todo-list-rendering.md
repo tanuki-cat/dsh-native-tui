@@ -126,3 +126,22 @@
 - `scripts/fake-tty-todo-list.mjs`：新增“仅 pending”写入，实际帧出现 `• Todo 0/1 steps` + `○ Queued task`，回合结束后消失；四配置 PASS。
 - `scripts/fake-tty-todo-reminder.mjs`（新增）：真实 Host + mock 模型连续 8 个 step 不改清单后注入提醒；实际帧出现 `◇ context · todo-reminder`、正文默认折叠、无重复来源名，PASS。
 - `pnpm check` 通过：147 个测试文件 / 2,192 项测试，类型检查与构建成功。
+
+## 渲染边界修正（2026-12-14）
+
+审查发现两处不在常规流程里的边界：
+
+1. `todoItems` 只检查 `content` 的类型和 `status` 枚举，没有对齐 Host `toTodoList` 的规范化规则。空白 `content`、trim 后重复的 `content` 和带多余字段的条目都会被 Host 拒绝，但 transcript 清单和 PTC compact 行仍会把它们画成正常的 `N/M steps` 清单。现在 `todoItems` 与 Host 一样 trim `content` 并拒绝空、重复和未知字段；`ToolCard` 的通用参数预览回退与 `todoTarget` 的 compact 摘要都复用这一解析，PTC 不再把非法条目静默滤掉后凑出正常计数。
+2. `TodoPanel.setTodos` 在 `running=false` 时也会把全完成列表记入 `completed` 并启动 2 秒计时器。附着到上一轮留下全完成 `todos` projection 的空闲 Session 时，下一轮开始仍可能显示上一轮的 `Todo N/N steps` 停留条。现在只有 turn 运行中收到的全完成变更才进入停留态；新增回归证明 idle 快照不会启动计时器，同一快照在停留结束后也不会重新武装计时器或多请求重绘。
+
+验证：`pnpm check` 通过：153 个测试文件 / 2,259 项测试、typecheck、build；`tests/todo-panel.spec.ts` 新增 2 项，`tests/todo-card.spec.ts` 与 `tests/tool-preview.spec.ts` 各新增 1 项并扩充原有非法快照断言；`node scripts/fake-tty-todo-list.mjs` 四配置 PASS，`node scripts/fake-tty-todo-reminder.mjs` PASS。
+
+## PTC 预设 Todo 提醒失效（2026-12-14）
+
+排查：时间戳帧探针显示 `todo/write` 到清单重绘约 15ms，渲染调度没有滞后；progress 长时间不变是因为 `ptc` 预设从不注入 Host 的 `todo-reminder`。最近的真实 Session 使用 `ptc` 预设，有 9 次 `todo/write`（只在任务开始和收尾），从无 `todo-reminder` 的 `user/message`，`Todo 0/4 steps` 因此会停留数分钟到十几分钟。
+
+根因：Host `tool-todo` 的 `agent/pre-step` 提醒用 `ctx.tools.get('todo_write', agent) === undefined` 判断 Todo 工具是否可用。`ptc` 预设的 `tool-registry-ptc` 通过 `tools.setRoot()` 把 tool root 缩成只直接暴露 `run_code`，这个查询总是 undefined；但 `todo_write` 作为 PTC program 的 binding 仍然可以调用。standard 预设的查询能拿到 `todo_write`，所以同一提醒正常工作。
+
+修复：新增 `src/runtime/todo-reminder.ts`，在 native-tui 插件装载时安装 `installTodoReminderFallback(ctx)`。它订阅 `session/event`，为每个 Session 记录最近一次未完成 `todo/write` 与之后累计的 `assistant/message` 数；在 `agent/pre-step` 的 `next()` 之后检查四件事：Host 的 `todoReminder` projection 已注册（说明 reminder 开启）、本步 decision 还没有 `todo-reminder`、`ctx.get('tools').get('todo_write', agent)` 为 undefined（Host 自己会跳过）、已连续累计 8 个未更新 step。满足时往 `decision.messages` 追加与 Host 相同 source/form/sections 的 `todo-reminder` snapshot。若 Host 能直接看到工具或已经自己添加提醒，则原样返回，避免 standard 下重复。`TODO_REMINDER_INTERVAL_STEPS = 8` 与 shipped 的 standard / ptc / cordis preset 保持一致；收到 reminder 或新的 `todo/write` 会重置计数，完成清单不提醒。
+
+验证：`tests/todo-reminder.spec.ts` 8 项通过（阈值、Host 已有消息不重、工具直接可见时让给 Host、reminder 关闭、新快照重置、完成态、从 `todos` projection 初始化继续会话、已中止 step 不追加）；`tests/index.spec.ts` 的 effect 注册序号随新增监听 +1。`pnpm check` 通过：154 个测试文件 / 2,267 项测试、typecheck、build。`node scripts/fake-tty-todo-reminder.mjs` 从只跑 standard 扩为 **standard + ptc**，两者都 PASS 且逐帧断言只有 1 行 `◇ context · todo-reminder`（修复前 ptc 0 行、误判 Host 成功后 standard 曾出现 2 行）；`node scripts/fake-tty-todo-list.mjs` 四配置 PASS。
