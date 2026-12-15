@@ -86,7 +86,7 @@ async function runBlank(home, preset) {
     const text = clean(output).slice(marker)
     if (phase === 0 && text.includes('● Ready')) { phase = 1; send('/reload') }
     else if (phase === 1 && text.includes('Reloading dsh') && text.slice(text.indexOf('Reloading dsh')).includes('● Ready')) { phase = 2; send('probe blank') }
-    else if (phase === 2 && requests.length >= before + (preset === 'minimal' ? 1 : 2) && text.includes('UPGRADE_FINAL_OK') && text.includes('Ready')) { phase = 3; child.stdin.write(String.fromCharCode(4)) }
+    else if (phase === 2 && requests.length >= before + (preset === 'minimal' || preset === 'chat' ? 1 : 2) && text.includes('UPGRADE_FINAL_OK') && text.includes('Ready')) { phase = 3; child.stdin.write(String.fromCharCode(4)) }
   })
   child.stderr.on('data', data => { errors += data })
   const timeout = setTimeout(() => { timedOut = true; child.kill('SIGTERM') }, 60000)
@@ -127,7 +127,7 @@ async function run(home, preset, resume, fixture = {}) {
     }
     else if (phase === 7 && text.includes(fixture.expectDirectory)) { phase = 3; send('probe resumed') }
     else if (phase === 8 && text.includes('Attached file:')) { phase = 3; send('probe baseline history') }
-    else if (phase === 3 && requests.length >= before + (preset === 'minimal' ? 1 : 2) && text.includes('UPGRADE_FINAL_OK') && text.includes('Ready')) { phase = 4; send('/reload') }
+    else if (phase === 3 && requests.length >= before + (preset === 'minimal' || preset === 'chat' ? 1 : 2) && text.includes('UPGRADE_FINAL_OK') && text.includes('Ready')) { phase = 4; send('/reload') }
     else if (phase === 4 && text.includes('Reloading dsh') && text.slice(text.indexOf('Reloading dsh')).includes('● Ready')) { phase = 5; send('/status') }
     else if (phase === 5 && text.includes('Model:')) {
       assert(text.includes('Model: mock/model-b') && text.includes('Reasoning: provider default'))
@@ -144,7 +144,18 @@ async function run(home, preset, resume, fixture = {}) {
     await writeFile(join(home, resume ? 'resume-output.txt' : 'output.txt'), clean(output) + '\nSTDERR\n' + errors)
     assert(!timedOut && signal === null && code === 0 && phase === 6, preset + ' phase=' + phase + ' exit=' + code + ' signal=' + signal + '\n' + errors.slice(-4000) + '\n' + clean(output).slice(-4000))
     const modelCalls = requests.slice(before)
-    assert(modelCalls.length >= (preset === 'minimal' ? 1 : 2), 'expected model/tool roundtrip')
+    assert(modelCalls.length >= (preset === 'minimal' || preset === 'chat' ? 1 : 2), 'expected model/tool roundtrip')
+    if (preset === 'chat') {
+      const messageTexts = modelCalls[0].messages.flatMap(message => typeof message.content === 'string' ? [message.content]
+        : Array.isArray(message.content) ? message.content.flatMap(part => part?.type === 'text' && typeof part.text === 'string' ? [part.text] : []) : [])
+      const reminderLine = messageTexts.flatMap(content => content.split('\n')).map(line => line.trim())
+        .find(line => /^\d{4}-\d{2}-\d{2},[^,]+,,Web,[^,]+$/u.test(line))
+      assert(reminderLine, 'chat preset must send the latest-reminder date/language line')
+      const toolNames = modelCalls[0].tools?.map(tool => tool.function?.name) ?? []
+      for (const name of ['read', 'read_image', 'write', 'edit', 'apply_patch', 'bash', 'pwsh', 'run_code', 'subagent', 'subagent_fork']) {
+        assert(!toolNames.includes(name), 'chat preset must not expose file or shell tool ' + name)
+      }
+    }
     if (preset === 'standard' || preset === 'cordis') {
       const names = modelCalls[0].tools.map(tool => tool.function.name)
       assert(names.includes('list_agents') && names.includes('list_subagent_models'), 'missing shared subagent tools')
@@ -159,7 +170,7 @@ async function run(home, preset, resume, fixture = {}) {
     }
     const sessionId = clean(output).match(/Session: (native-tui-[0-9a-f-]+)/)?.[1]
     assert(sessionId, 'missing resume identity')
-    console.log(JSON.stringify({ preset, resumed: Boolean(resume), model: 'model-b', requests: modelCalls.length, reload: true, toolRoundtrip: preset !== 'minimal', sessionId }))
+    console.log(JSON.stringify({ preset, resumed: Boolean(resume), model: 'model-b', requests: modelCalls.length, reload: true, toolRoundtrip: preset !== 'minimal' && preset !== 'chat', sessionId }))
     return sessionId
   } finally { clearTimeout(timeout); active.delete(child) }
 }
@@ -233,7 +244,7 @@ async function verifyLegacyDirectoryEvent(home, sessionId) {
 }
 
 try {
-  for (const preset of ['standard', 'ptc', 'minimal', 'cordis']) {
+  for (const preset of ['standard', 'chat', 'ptc', 'minimal', 'cordis']) {
     const home = join(root, preset)
     const profile = await prepareProfile(home, preset, tarball, entry, tuiVersion)
     await runBlank(home, preset)

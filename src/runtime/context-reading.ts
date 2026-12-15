@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import { readContextMeter, type ContextPressureReader } from './agent.js'
+import { healthyProjectionValues } from './projections.js'
 import { effectiveThreshold, sameRoute, type CompactionPolicy, type ModelRoute } from './compaction-policy.js'
 import { mountedCompactionPolicy } from './compaction-settings.js'
 import type { CompactionReading, SessionStats } from './metrics.js'
@@ -90,7 +91,8 @@ export function readContextInputs(
 ) {
   const session = agent.session
   const projections = host.get('sessionProjections') as ContextPressureReader | undefined
-  const values = projections?.snapshot(session, ['contextPressure', 'contextBreakdown', 'sessionStats']).values
+  const snapshot = projections?.getProjections(session, ['contextPressure', 'contextBreakdown', 'sessionStats'])
+  const values = snapshot === undefined ? undefined : healthyProjectionValues(snapshot)
   const header = session.requestHeader()?.config
   const route = header ?? selected
   const catalog = budgets.get(route)

@@ -130,8 +130,8 @@ describe('completed todo strip', () => {
   it('hides immediately when the turn ends', () => {
     const requestRender = vi.fn()
     const strip = new TodoPanel(createPalette('plain'), requestRender)
-    strip.setTodos([{ content: 'a', status: 'completed' }])
     strip.setRunning(true)
+    strip.setTodos([{ content: 'a', status: 'completed' }])
     expect(strip.render(100)).toEqual(['• Todo 1/1 steps'])
     strip.setRunning(false)
     expect(strip.render(100)).toEqual([])
@@ -141,12 +141,38 @@ describe('completed todo strip', () => {
 
   it('cancels the linger when work resumes', () => {
     const strip = new TodoPanel(createPalette('plain'))
-    strip.setTodos([{ content: 'a', status: 'completed' }])
     strip.setRunning(true)
+    strip.setTodos([{ content: 'a', status: 'completed' }])
     strip.setTodos([{ content: 'a', status: 'completed' }, { content: 'b', status: 'in_progress' }])
     expect(strip.render(100)).toEqual(['• Todo 1/2 steps', '  ● b'])
     vi.advanceTimersByTime(COMPLETED_LINGER_MS)
     expect(strip.render(100)).toEqual(['• Todo 1/2 steps', '  ● b'])
+  })
+
+  it('does not linger over a completed snapshot that predates the running turn', () => {
+    const requestRender = vi.fn()
+    const strip = new TodoPanel(createPalette('plain'), requestRender)
+    // Attaching to a stored Session can expose the prior turn's completed list
+    // before the next turn starts. That is history, not a fresh completion.
+    strip.setTodos([{ content: 'old work', status: 'completed' }])
+    strip.setRunning(true)
+    expect(strip.render(100)).toEqual([])
+    vi.advanceTimersByTime(COMPLETED_LINGER_MS)
+    expect(requestRender).not.toHaveBeenCalled()
+  })
+
+  it('does not rearm the completed linger for an unchanged snapshot', () => {
+    const requestRender = vi.fn()
+    const strip = new TodoPanel(createPalette('plain'), requestRender)
+    const done = [{ content: 'a', status: 'completed' }]
+    strip.setRunning(true)
+    strip.setTodos(done)
+    vi.advanceTimersByTime(COMPLETED_LINGER_MS)
+    expect(strip.render(100)).toEqual([])
+    expect(strip.setTodos(done)).toBe(false)
+    expect(strip.render(100)).toEqual([])
+    vi.advanceTimersByTime(COMPLETED_LINGER_MS)
+    expect(requestRender).toHaveBeenCalledTimes(1)
   })
 })
 })

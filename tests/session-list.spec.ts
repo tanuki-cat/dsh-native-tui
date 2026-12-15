@@ -67,6 +67,11 @@ describe('ownStoredSessions', () => {
     expect(ownStoredSessions(rows)).toEqual([])
   })
 
+  it('keeps a rewind session as an ordinary owned conversation', () => {
+    const rows = [stored('native-tui-rewind', { origin: 'rewind' })]
+    expect(ownStoredSessions(rows).map(row => row.id)).toEqual(['native-tui-rewind'])
+  })
+
   it('keeps a side conversation this terminal forked, whatever its origin', () => {
     // A side conversation is a root of this terminal: only the id prefix proves it, because
     // `origin` classifies it as `side` rather than `subagent`.

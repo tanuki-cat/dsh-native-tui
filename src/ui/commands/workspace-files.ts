@@ -13,9 +13,10 @@ import { isMarkdownPath, readTextPreview } from '../../runtime/files.js'
 import { readImagePreview } from '../../runtime/images.js'
 import type { AttachmentsService } from '../../runtime/attachments.js'
 import type { AgentPresetService } from '../../runtime/agent.js'
+import { readHealthyProjectionValue } from '../../runtime/projections.js'
 import { showChoice, showImagePreview, showMarkdownPreview } from '../dialogs.js'
 import type { CommandContext } from './context.js'
-import type { SettingsService } from './services.js'
+import type { SessionProjectionsService, SettingsService } from './services.js'
 import { NL, errorMessage, sessionCwd } from './shared.js'
 
 /**
@@ -66,11 +67,23 @@ export async function presetCommand(
       }
     }
     if (args === '') {
-      const choice = await showChoice(ctx.tui, ctx.palette, 'Agent preset (current: ' + (currentPreset ?? 'none') + ')', rows.map((row: { id: string; name?: string; description?: string }) => ({
+      let selectable: boolean | undefined
+      try {
+        const projections = ctx.host.get('sessionProjections') as SessionProjectionsService | undefined
+        const value = readHealthyProjectionValue(projections, ctx.active.agent.session, 'agentPresetSelectable')
+        if (typeof value === 'boolean') selectable = value
+      }
+      catch {
+        selectable = undefined
+      }
+      const switchState = selectable === true ? 'current session switchable'
+        : selectable === false ? 'current session locked; applies to next /new' : undefined
+      const title = 'Agent preset (current: ' + (currentPreset ?? 'none') + (switchState === undefined ? '' : ' · ' + switchState) + ')'
+      const choice = await showChoice(ctx.tui, ctx.palette, title, rows.map((row: { id: string; name?: string; description?: string }) => ({
         value: row.id,
         label: (row.id === currentPreset ? '* ' : row.id === selected() ? '+ ' : '  ') + row.id,
         description: (row.name ?? '') + (row.description === undefined ? '' : ' — ' + row.description),
-      })), 'Enter applies to a blank current session; started sessions use next /new · Esc cancels', ctx.signal)
+      })), 'Enter applies if the current session can still switch; otherwise it becomes the default for next /new · Esc cancels', ctx.signal)
       if (choice !== undefined) {
         await applyPreset(choice)
       }

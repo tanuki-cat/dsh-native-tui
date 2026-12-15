@@ -35,7 +35,7 @@ describe('guided login command', () => {
     expect(text).toContain('选择登录平台')
     expect(text).toContain('CodeBuddy / WorkBuddy')
     expect(text).toContain('ChatGPT Codex')
-    expect(text).toContain('DeepSeek 官方（待实现）')
+    expect(text).toContain('DeepSeek 官方')
     expect(h.runCommand).not.toHaveBeenCalled()
     h.select(provider === 'codebuddy' ? 0 : 1)
     await running
@@ -43,12 +43,12 @@ describe('guided login command', () => {
     expect(h.hide).toHaveBeenCalledOnce()
   })
 
-  it('reports the pending DeepSeek implementation without starting authorization', async () => {
+  it('routes DeepSeek into the official account handler', async () => {
     const h = harness()
     const running = loginCommand(h.ctx, '')
     h.select(2)
     await running
-    expect(h.notice).toHaveBeenCalledWith('info', 'DeepSeek 官方登录待实现，请使用 /provider 配置 API Key。')
+    expect(h.notice).toHaveBeenCalledWith('warning', 'DeepSeek account service is unavailable in this profile.')
     expect(h.runCommand).not.toHaveBeenCalled()
   })
 

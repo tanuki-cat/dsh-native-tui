@@ -6,6 +6,7 @@
  */
 
 import { sliceGraphemes } from './grapheme-preview.js'
+import { todoItems } from './todo-card.js'
 
 /** Maximum characters retained in one tool preview. */
 const TOOL_PREVIEW = 1200
@@ -156,12 +157,12 @@ function jobOutputTarget(record: Record<string, unknown>): string | undefined {
  * @returns the one-row summary, or undefined when the call carries no list.
  */
 function todoTarget(record: Record<string, unknown>): string | undefined {
-  if (!Array.isArray(record.todos)) return undefined
-  const todos = record.todos.filter((todo): todo is Record<string, unknown> => todo !== null && typeof todo === 'object' && !Array.isArray(todo))
+  const todos = todoItems(record.todos)
+  if (todos === undefined) return undefined
   const done = todos.filter(todo => todo.status === 'completed').length
   const current = todos.find(todo => todo.status === 'in_progress') ?? todos.find(todo => todo.status === 'pending')
   const summary = todos.length === 0 ? '0 steps · cleared' : String(done) + '/' + String(todos.length) + ' steps'
-  const target = current === undefined ? undefined : lineArgument(current, 'content')
+  const target = current === undefined ? undefined : boundedLine(current.content, 'head')
   return summary + (target === undefined ? '' : ' · ' + target)
 }
 

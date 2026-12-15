@@ -7,7 +7,8 @@
 
 import { formatLocalTimestamp } from '../format-time.js'
 import type { CommandContext } from './context.js'
-import type { AgentPresetsService } from './services.js'
+import type { AgentPresetsService, SessionProjectionsService } from './services.js'
+import { readSessionTitle } from '../../runtime/projections.js'
 import { NL, sessionCwd } from './shared.js'
 import { readSkillRows } from './skills.js'
 
@@ -34,11 +35,16 @@ export function statusCommand(ctx: CommandContext): void {
   const headerInfo = ctx.active.agent.session.header
   const options = ctx.active.agent.options
   const current = ctx.modelSelection.current
+  const sessionTitle = readSessionTitle(
+    ctx.host.get('sessionProjections') as SessionProjectionsService | undefined,
+    ctx.active.agent.session,
+  )
   let cwd: string
   try { cwd = sessionCwd(ctx) }
   catch { cwd = 'Workspace unavailable' }
   ctx.notice('info', [
     'Session: ' + ctx.active.id,
+    ...(sessionTitle === undefined ? [] : ['Title: ' + sessionTitle]),
     'Directory: ' + cwd,
     'Model: ' + (current?.provider ?? options.provider ?? 'deepseek-official') + '/' + (current?.model ?? options.model ?? 'deepseek-flash'),
     'Reasoning: ' + (current?.reasoningEffort ?? 'provider default'),

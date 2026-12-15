@@ -1,16 +1,64 @@
 import { describe, expect, it, vi } from 'vitest'
 import { readContextBreakdown, readContextMeter } from '../src/runtime/agent.js'
+import { ContextModelBudgets, readContextInputs } from '../src/runtime/context-reading.js'
+import { healthyProjectionValues, readHealthyProjectionValue } from '../src/runtime/projections.js'
 import { subscribeSessionEvents, type SessionEventsHost } from '../src/ui/session-events.js'
 import { commandFixture } from './rc1-command-fixture.js'
 
 it('reads pressure and composition from the same scoped snapshot without asking the registry twice', () => {
   const values = { contextPressure: { contextWindow: 1000, projectedTokens: 100 }, contextBreakdown: { systemTokens: 10, toolsTokens: 20, messageTokens: 70 } }
-  const projections = { snapshot: vi.fn(() => ({ values })) }
+  const projections = { getProjections: vi.fn(() => ({ values })) }
   const session = { snapshotEvents: () => [], requestHeader: () => undefined } as never
-  const snapshot = projections.snapshot().values
+  const snapshot = projections.getProjections().values
   expect(readContextMeter(projections, session, 20, snapshot)).toMatchObject({ window: 1000, reading: { tokens: 100 } })
   expect(readContextBreakdown(projections, session, 100, snapshot)).toMatchObject({ systemTokens: 10, toolsTokens: 20, messageTokens: 70 })
-  expect(projections.snapshot).toHaveBeenCalledTimes(1)
+  expect(projections.getProjections).toHaveBeenCalledTimes(1)
+})
+
+it('drops a stopped projection value while keeping healthy keys', () => {
+  const values = {
+    contextPressure: { contextWindow: 1000, projectedTokens: 100 },
+    contextBreakdown: { systemTokens: 10, toolsTokens: 20, messageTokens: 70 },
+    sessionStats: { turns: 2 },
+    todos: [{ id: 'stale', content: 'should be hidden', status: 'pending' }],
+  }
+  const snapshot = {
+    values,
+    meta: {
+      contextPressure: { error: true },
+      contextBreakdown: { error: false },
+      sessionStats: { error: false },
+      todos: { error: true },
+    },
+    error: new Error('stopped unit'),
+  }
+  expect(healthyProjectionValues(snapshot)).toEqual({ contextBreakdown: values.contextBreakdown, sessionStats: values.sessionStats })
+  const projections = { getProjections: vi.fn(() => snapshot) }
+  const session = { snapshotEvents: () => [], requestHeader: () => undefined, requestContext: () => undefined }
+  expect(readContextMeter(projections as never, session as never, 20)).toEqual({ window: undefined, reading: undefined })
+  expect(readContextBreakdown(projections as never, session as never, 100)).toMatchObject({ systemTokens: 10, toolsTokens: 20, messageTokens: 70 })
+  const host = { get: (name: string) => name === 'sessionProjections' ? projections : undefined }
+  const inputs = readContextInputs(host as never, { session } as never, undefined, new ContextModelBudgets())
+  expect(inputs.stats).toEqual(values.sessionStats)
+  expect(inputs.meter).toEqual({ window: undefined, reading: undefined })
+  expect(inputs.values).toEqual({ contextBreakdown: values.contextBreakdown, sessionStats: values.sessionStats })
+})
+
+it('reads fresh todo data and hides stopped or failed todo projections without crashing', () => {
+  const session = { snapshotEvents: () => [], requestHeader: () => undefined } as never
+  const healthy = { getProjections: vi.fn(() => ({ values: { todos: [{ id: 'fresh' }] } })) }
+  expect(readHealthyProjectionValue(healthy, session, 'todos')).toEqual([{ id: 'fresh' }])
+  const stopped = {
+    values: { todos: [{ id: 'stale' }] },
+    meta: { todos: { error: true } },
+    error: new Error('todo failure'),
+  }
+  const stoppedReader = { getProjections: vi.fn(() => stopped) }
+  expect(() => readHealthyProjectionValue(stoppedReader, session, 'todos')).not.toThrow()
+  expect(readHealthyProjectionValue(stoppedReader, session, 'todos')).toBeUndefined()
+  const throwing = { getProjections: vi.fn(() => { throw new Error('registry failure') }) }
+  expect(readHealthyProjectionValue(throwing, session, 'todos')).toBeUndefined()
+  expect(readHealthyProjectionValue(undefined, session, 'todos')).toBeUndefined()
 })
 
 describe('projection-driven status updates', () => {
@@ -23,6 +71,7 @@ describe('projection-driven status updates', () => {
     const wiring = { host: f.ctx.host, sessionId: () => 'session-1', renderStatus,
       appendEntry: vi.fn(), replaceEntries: vi.fn(), notice: vi.fn(), scheduleTranscript: vi.fn(),
       scheduleTranscriptNow: vi.fn(), syncTodo: vi.fn(), beginWait: vi.fn(), endWait: vi.fn(), retryScheduled: vi.fn(), beginAttempt: vi.fn(), endAttempt: vi.fn(), nextLiveSeq: () => 1, attemptPosition: () => undefined,
+      syncGoal: vi.fn(),
     } as unknown as SessionEventsHost
     const dispose = subscribeSessionEvents(wiring)
     const emit = (id: string, keys: string[]) => { for (const listener of listeners) listener({ id }, keys.map(key => ({ key, val: null })), 1) }

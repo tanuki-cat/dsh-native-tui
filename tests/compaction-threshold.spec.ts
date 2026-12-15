@@ -193,7 +193,7 @@ describe('active compaction metrics', () => {
     }
     const services: Record<string, unknown> = {
       agentPresets: { serviceFor: () => ({ config: mountedDefaults }) },
-      sessionProjections: { snapshot: () => ({ values: { contextPressure: { projectedTokens: 50_000 } } }) },
+      sessionProjections: { getProjections: () => ({ values: { contextPressure: { projectedTokens: 50_000 } } }) },
     }
     const host = { get: (name: string) => services[name] }
     const input = readContextInputs(host as never, { session } as never, qwen, budgets)

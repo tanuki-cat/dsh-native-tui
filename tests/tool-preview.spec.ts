@@ -63,6 +63,20 @@ describe('ptcCallLine', () => {
     expect(ptcCallLine('read', 'not json')).toBe('read')
   })
 
+  it('uses the checklist snapshot rules for the compact Todo summary', () => {
+    expect(ptcCallLine('todo_write', JSON.stringify({ todos: [
+      { content: 'done', status: 'completed' },
+      { content: '  active  ', status: 'in_progress' },
+      { content: 'later', status: 'pending' },
+    ] }))).toBe('todo_write 1/3 steps · active')
+    expect(ptcCallLine('todo_write', JSON.stringify({ todos: [{ content: ' ', status: 'pending' }] }))).toBe('todo_write')
+    expect(ptcCallLine('todo_write', JSON.stringify({ todos: [{ content: 'x', status: 'blocked' }] }))).toBe('todo_write')
+    expect(ptcCallLine('todo_write', JSON.stringify({ todos: [
+      { content: 'same', status: 'pending' },
+      { content: ' same ', status: 'completed' },
+    ] }))).toBe('todo_write')
+  })
+
   it('collapses whitespace and bounds one row', () => {
     expect(ptcCallLine('read', JSON.stringify({ file_path: 'src/a\n  b.ts' }))).toBe('read src/a b.ts')
     const long = ptcCallLine('read', JSON.stringify({ file_path: 'a'.repeat(200) }))

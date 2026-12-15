@@ -10,10 +10,13 @@
  */
 
 import type { Session } from '@deepseek-ai/dsh-session'
-import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ModelSelection } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { LlmModelInfo } from '@deepseek-ai/dsh-llm'
 import type { SkillSummaryLike } from '../../runtime/skill-catalog.js'
+import type { ProjectionSnapshot } from '../../runtime/projections.js'
+import type { GoalPanelValue } from '../goal-panel.js'
 
 /** The LLM catalogue the model and provider handlers read. */
 export interface LLM {
@@ -231,12 +234,125 @@ export interface McpManagerService {
 /** Per-session projection reads. */
 export interface SessionProjectionsService {
   onEventChanged(listener: (session: Session, changes: readonly { readonly key: string; readonly val: unknown }[], seq: number) => void): () => void
-  snapshot(session: Session, keys?: readonly string[]): { readonly values: Readonly<Record<string, unknown>> }
+  getProjections(session: Session, keys?: readonly string[]): ProjectionSnapshot
+  /** Zero-I/O cache read for stored Session headers; absent on Hosts that predate it. */
+  getProjectionsFromCache?(
+    header: SessionHeader,
+    keys?: readonly string[],
+    options?: { readonly acceptLowerFormatVersion?: boolean },
+  ): ProjectionSnapshot | undefined
+}
+
+/** Accepted title snapshot returned by the Session title service. */
+export interface SessionTitleSnapshotLike {
+  readonly title: string
+}
+
+/** The Session title service, narrowed to the explicit user rename the terminal calls. */
+export interface SessionTitleService {
+  rename(session: Session, title: string): SessionTitleSnapshotLike
+}
+
+/** Client identity sent with DeepSeek account operations. */
+export interface DeepSeekAccountClientMetadataLike {
+  readonly version: string
+  readonly locale: string
+  readonly timezoneOffsetSeconds: number
+}
+
+/** Latest DeepSeek account sign-in attempt, as reported by the Host. */
+export interface DeepSeekAccountAttemptLike {
+  readonly id: string
+  readonly phase: 'initializing' | 'waiting-browser' | 'exchanging' | 'committing' | 'succeeded' | 'cancelled' | 'expired' | 'failed'
+  readonly authorizeUrl?: string
+  readonly expiresAt?: number
+  readonly errorCode?: 'no-response' | 'network' | 'protocol' | 'expired' | 'storage'
+}
+
+/** Safe account state the terminal reads; credentials never cross this surface. */
+export interface DeepSeekAccountStateLike {
+  readonly status: 'signed-out' | 'credential-stored'
+  readonly attempt: DeepSeekAccountAttemptLike | null
+}
+
+/** One profile or balance read result. */
+export interface DeepSeekAccountDetailsLike {
+  readonly status: 'ready' | 'failed'
+  readonly value?: {
+    readonly id?: string | null
+    readonly name?: string | null
+    readonly contact?: string | null
+    readonly avatarUrl?: string | null
+  }
+}
+
+/** The DeepSeek official account service slice the login command calls. */
+export interface DeepSeekAccountService {
+  getState(): Promise<DeepSeekAccountStateLike>
+  startSignIn(client: DeepSeekAccountClientMetadataLike, callbackOrigin: string, loginSource: 'web' | 'desktop'): Promise<DeepSeekAccountStateLike>
+  cancelSignIn(attemptId: string): Promise<DeepSeekAccountStateLike>
+  signOut(client: DeepSeekAccountClientMetadataLike): Promise<DeepSeekAccountStateLike>
+  getProfile?(client: DeepSeekAccountClientMetadataLike): Promise<DeepSeekAccountDetailsLike | null>
+  hasRunningAccountTasks?(): boolean
+}
+
+/** The Host webserver origin the OAuth callback is registered on. */
+export interface HostWebServer {
+  getOrigin(): string
+}
+
+/** macOS privileges the Computer Use provider can request. */
+export type CuaSystemPermission = 'accessibility' | 'screenRecording'
+
+/** Native permission observations reported by the active Computer Use provider. */
+export type CuaSystemPermissionState =
+  | {
+    readonly platform: 'darwin'
+    readonly accessibility: boolean
+    readonly screenRecording: boolean
+    readonly helper?: { readonly name?: string; readonly path?: string }
+    readonly launchApplication?: { readonly name?: string; readonly path?: string }
+  }
+  | {
+    readonly platform: 'windows'
+    readonly sessionLocked: boolean | null
+    readonly captureAvailable: boolean
+    readonly elevated: boolean
+    readonly helper?: { readonly name?: string; readonly path?: string }
+  }
+
+/** One saved application decision. */
+export interface CuaApplicationEntry {
+  readonly id: string
+  readonly name: string
+  readonly executablePath?: string | undefined
+}
+
+/** Saved always-allow and always-deny Computer Use decisions. */
+export interface CuaApplicationState {
+  readonly allowedApps: readonly CuaApplicationEntry[]
+  readonly blockedApps: readonly CuaApplicationEntry[]
+  readonly persistentAvailable: boolean
+}
+
+/** The Computer Use permission and application-decision service slice `/cua` calls. */
+export interface CuaAccessService {
+  systemStatus(): Promise<CuaSystemPermissionState>
+  requestPermission(permission: CuaSystemPermission, locale: string): Promise<CuaSystemPermissionState>
+  openSettings(permission: CuaSystemPermission, locale: string): Promise<void>
+  applications(): Promise<CuaApplicationState>
+  revoke(id: string): Promise<void>
+  retryApproval?(id: string): Promise<void>
 }
 
 /** Persists the model the user picked for a session. */
 export interface AgentDefaultModelService {
   saveSelection(selection: ModelSelection): Promise<void>
+}
+
+/** The goal domain slice the fixed Goal strip reads for the live Agent. */
+export interface GoalService {
+  get(agent: Agent): GoalPanelValue | undefined
 }
 
 /** The credential store the provider handler writes through. */

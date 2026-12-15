@@ -29,11 +29,6 @@
     - id: cordis-host-runner
       name: '@deepseek-ai/dsh-cordis-host-runner'
 
-    - id: agent-preset-registry
-      name: '@deepseek-ai/dsh-agent-preset-registry'
-      config:
-        default: ptc
-
     - id: workspace-changes
       name: '@deepseek-ai/dsh-workspace-changes'
       # The core default dropped to 3 s, which loses the change summary for any
@@ -42,11 +37,33 @@
       config:
         timeoutMs: 30000
 
-    - id: computer-use
-      name: '@deepseek-ai/dsh-computer-use'
+    # Built-in Computer Use (0.3.0): the profile preference owns the platform
+    # provider rows, while the terminal keeps the defaults enabled.
+    - id: ui-cua
+      name: '@deepseek-ai/dsh-cua'
+      disabled: !!js "process.platform !== 'darwin' && process.platform !== 'win32'"
+      config:
+        enabled: true
 
-    - id: computer-use-cua-driver-native
-      name: '@deepseek-ai/dsh-experimental-computer-use-cua-driver-native'
+    - id: cua-runtime
+      name: '@deepseek-ai/dsh-cua/runtime-group'
+      group: true
+      config:
+        - id: cua-provider-registry
+          name: '@deepseek-ai/dsh-computer-use'
+          inject: [cuaEnabled]
+        - id: cua-macos
+          name: '@deepseek-ai/dsh-cua-macos'
+          inject: [cuaEnabled]
+          disabled: !!js process.platform !== 'darwin'
+          config:
+            agentPreset: ptc
+        - id: cua-windows
+          name: '@deepseek-ai/dsh-cua-windows'
+          inject: [cuaEnabled]
+          disabled: !!js process.platform !== 'win32'
+          config:
+            agentPreset: ptc
 
     - id: session-stats
       name: '@deepseek-ai/dsh-session-stats'
@@ -59,7 +76,6 @@
 
     - id: mcp-oauth-webserver
       name: '@deepseek-ai/dsh-host-webserver'
-      disabled: true
       config:
         host: 127.0.0.1
         port: 0
@@ -78,6 +94,13 @@
 
 # Session modes keep the Host permission log authoritative. Auto is contributed
 # only by the reviewer above, never by an unrestricted configured preset.
+# The base bundle ships this row disabled; enable it in place so the settings
+# editor has one row to update when `/preset` saves selectedDefault.
+- id: agent-preset-registry
+  disabled: false
+  config:
+    default: ptc
+
 - id: permission
   config:
     defaultPreset: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'

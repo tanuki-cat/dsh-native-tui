@@ -83,7 +83,7 @@ describe('session preset restore', () => {
 
 describe('context meter reading', () => {
   const state = { pressureTokens: 300_000, projectedTokens: 420_000, contextWindow: 1_000_000 }
-  const projections = { snapshot: () => ({ values: { contextPressure: state } }) }
+  const projections = { getProjections: () => ({ values: { contextPressure: state } }) }
 
   it('prefers the request envelope cap over the adapter default', () => {
     const session = { requestHeader: () => ({ config: { provider: 'p', model: 'm', maxTokens: 100_000 } }) }
@@ -99,7 +99,7 @@ describe('context meter reading', () => {
 
   it('leaves the figure to the log when the projection is unregistered', () => {
     const session = { requestHeader: () => undefined }
-    expect(readContextMeter({ snapshot: () => ({ values: {} }) }, session as never, 32_768))
+    expect(readContextMeter({ getProjections: () => ({ values: {} }) }, session as never, 32_768))
       .toEqual({ window: undefined, reading: undefined })
     expect(readContextMeter(undefined, session as never, undefined))
       .toEqual({ window: undefined, reading: undefined })
@@ -107,7 +107,7 @@ describe('context meter reading', () => {
 
   it('keeps the reserved figure while the meter has no sample yet', () => {
     const session = { requestHeader: () => ({ config: { provider: 'p', model: 'm', maxTokens: 100_000 } }) }
-    expect(readContextMeter({ snapshot: () => ({ values: { contextPressure: {} } }) }, session as never, undefined).reading)
+    expect(readContextMeter({ getProjections: () => ({ values: { contextPressure: {} } }) }, session as never, undefined).reading)
       .toEqual({ reservedTokens: 100_000 })
   })
 })
@@ -121,7 +121,7 @@ describe('context breakdown reading', () => {
     // this one prices it with the meter's fixed estimator. Without an anchor the
     // projection's own figures are reported unchanged.
     const projections = {
-      snapshot: () => ({ values: { contextBreakdown: { systemTokens: 51_200, toolsTokens: 628, messageTokens: 10_900 } } }),
+      getProjections: () => ({ values: { contextBreakdown: { systemTokens: 51_200, toolsTokens: 628, messageTokens: 10_900 } } }),
     }
     expect(readContextBreakdown(projections, session as never))
       .toEqual({ systemTokens: 51_200, toolsTokens: 628, messageTokens: 10_900 })
@@ -129,7 +129,7 @@ describe('context breakdown reading', () => {
 
   it('rebases onto the occupancy so no bucket exceeds it', () => {
     const projections = {
-      snapshot: () => ({ values: { contextBreakdown: { systemTokens: 50_331, toolsTokens: 628, messageTokens: 373_473 } } }),
+      getProjections: () => ({ values: { contextBreakdown: { systemTokens: 50_331, toolsTokens: 628, messageTokens: 373_473 } } }),
     }
     // The real session: messages alone read larger than the whole context.
     const rebased = readContextBreakdown(projections, session as never, 291_662)
@@ -167,7 +167,7 @@ describe('context breakdown reading', () => {
   })
 
   it('reports an unmounted meter instead of an empty composition', () => {
-    expect(readContextBreakdown({ snapshot: () => ({ values: {} }) }, session as never)).toBeUndefined()
+    expect(readContextBreakdown({ getProjections: () => ({ values: {} }) }, session as never)).toBeUndefined()
     expect(readContextBreakdown(undefined, session as never)).toBeUndefined()
   })
 })

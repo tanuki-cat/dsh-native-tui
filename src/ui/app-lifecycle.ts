@@ -35,6 +35,7 @@ import { TranscriptBody } from './transcript-body.js'
 import { TranscriptRenderer } from './transcript-renderer.js'
 import { WAIT_ROW_TICK_MS, TurnStatus, WaitStatusLine, type WaitRetry } from './waiting.js'
 import { TodoPanel } from './todo-panel.js'
+import { GoalPanel } from './goal-panel.js'
 
 /** Exit status a signal-triggered shutdown reports. */
 export const SIGNAL_EXIT_CODE = 143
@@ -109,6 +110,7 @@ export interface TerminalSurface {
   readonly palette: Palette
   readonly header: Text
   readonly editor: PromptEditor
+  readonly goalPanel: GoalPanel
   readonly todoPanel: TodoPanel
   readonly waitStatus: WaitStatusLine
   readonly status: StatusBar
@@ -138,6 +140,7 @@ export function createTerminalSurface(config: ResolvedConfig): TerminalSurface {
   // the eye on the prompt between them and the transcript above.
   const status = new StatusBar(() => palette.dim(' · '), { lines: 2, align: 'center' })
   const waitStatus = new WaitStatusLine(palette)
+  const goalPanel = new GoalPanel(palette)
   const todoPanel = new TodoPanel(palette, () => tui.requestRender())
   // Native padding reserves the gutter while the input surface fills the width.
   const editor = new PromptEditor(tui, editorTheme(palette), palette.autocompleteSelection, palette.dialogBand)
@@ -165,6 +168,7 @@ export function createTerminalSurface(config: ResolvedConfig): TerminalSurface {
         minSize: 1,
       },
       { component: composerGap, basis: 'auto' },
+      { component: goalPanel, basis: 'auto' },
       { component: todoPanel, basis: 'auto' },
       { component: waitStatus, basis: 'auto' },
       { component: editor, basis: 'auto' },
@@ -177,13 +181,14 @@ export function createTerminalSurface(config: ResolvedConfig): TerminalSurface {
     tui.addChild(new Spacer(1))
     tui.addChild(transcript)
     tui.addChild(composerGap)
+    tui.addChild(goalPanel)
     tui.addChild(todoPanel)
     tui.addChild(waitStatus)
     tui.addChild(editor)
     tui.addChild(status)
   }
   tui.setFocus(editor)
-  return { terminal, tui, terminalTheme, palette, header, editor, todoPanel, waitStatus, status, renderer, transcript }
+  return { terminal, tui, terminalTheme, palette, header, editor, goalPanel, todoPanel, waitStatus, status, renderer, transcript }
 }
 
 /**

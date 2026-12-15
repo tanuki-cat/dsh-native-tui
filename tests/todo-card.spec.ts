@@ -109,9 +109,23 @@ describe('todo checklist card', () => {
     expect(todoEntries('{"todos":{}}')).toBeUndefined()
     expect(todoEntries(argsFor([{ content: 1, status: 'pending' }]))).toBeUndefined()
     expect(todoEntries(argsFor([{ content: 'x', status: 'blocked' }]))).toBeUndefined()
+    expect(todoEntries(argsFor([{ content: '   ', status: 'pending' }]))).toBeUndefined()
+    expect(todoEntries(argsFor([
+      { content: 'same', status: 'pending' },
+      { content: ' same ', status: 'completed' },
+    ]))).toBeUndefined()
+    expect(todoEntries(argsFor([{ content: 'x', status: 'pending', priority: 1 }]))).toBeUndefined()
     const text = plain(render(tool({ args: argsFor([{ content: 'x', status: 'blocked' }]) })))
     expect(text).toContain('todos=')
     expect(text).toContain('Updated todo list')
+  })
+
+  it('uses the Host-trimmed content and rejects lists the Host would reject', () => {
+    expect(todoEntries(argsFor([{ content: '  first task  ', status: 'pending' }])))
+      .toEqual([{ content: 'first task', status: 'pending' }])
+    const blank = plain(render(tool({ args: argsFor([{ content: '  ', status: 'pending' }]) })))
+    expect(blank).not.toContain('Todo write 0/1 steps')
+    expect(blank).toContain('todos=')
   })
 
   it('keeps a failure reason and its status row beside the requested list', () => {

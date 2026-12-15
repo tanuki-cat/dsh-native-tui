@@ -11,6 +11,9 @@ Session、模型、工具、审批、压缩、MCP、插件都由 Host 提供，�
 > 0.2.3-alpha.2 升级与验收：[实施方案](docs/design-task-upgrade-dsh-0-2-3-alpha-2.md)
 > 0.2.3-alpha.3 升级与移植：[实施方案](docs/design-task-upgrade-dsh-0-2-3-alpha-3.md)
 > 0.2.3-alpha.4 升级与移植：[实施方案](docs/design-task-upgrade-dsh-0-2-3-alpha-4.md)
+> 0.3.0-rc.2 升级与移植：[实施方案](docs/design-task-upgrade-dsh-0-3-0-rc-2.md)
+> 0.3.0-rc.2 后续功能迁移（官方登录、会话标题、内置 CUA）：[实施方案](docs/design-task-feature-account-title-cua.md)
+> 0.3.0-rc.2 后续功能迁移（Goal 状态条、会话分支 `/fork`）：[实施方案](docs/design-task-feature-goal-strip-and-session-fork.md)
 
 ## 快速开始
 
@@ -18,7 +21,7 @@ Session、模型、工具、审批、压缩、MCP、插件都由 Host 提供，�
 
 - Node `^24.22.3 || >=26.13.1`
 - pnpm（仓库使用 `pnpm-lock.yaml`，不要用 npm / yarn）
-- `dsh` 0.2.3-alpha.4
+- `dsh` 0.3.0-rc.2
 
 ### 安装
 
@@ -70,14 +73,18 @@ dnt --resume <session-id>        # 参数原样透传；退出时会打印这条
 1. `/model` 选择模型。列表为空通常是凭据问题，见[排障](#排障)。
 2. 需要第三方网关时用 `/provider add`，见[模型与 provider](#模型与-provider)。
 3. 需要 ChatGPT Codex 时用 `/codex login`，见[ChatGPT Codex](#chatgpt-codex)。
+4. 需要 DeepSeek 官方账号时用 `/login` 选择 **DeepSeek 官方**，浏览器登录后在 `/model` 选择 `deepseek-account` 路由。
 
 ## 特性
 
 ### 会话与 Agent
 
 - 新建 / 恢复 Session，owned root Agent；`/sessions` 只列出本终端创建的 Session（排除 Web Session 与 subagent 子会话）。
+- Session 标题由 base 的 title 服务生成并持久化：header、终端窗口标题、`/sessions`、切换选择器与 `/status` 显示已接受标题；`/rename <title>` 重命名当前 Session，恢复后保留。
+- 会话分支：`/fork` 在最近一个完整回合后从当前 Session 分叉，`/fork <event-seq>` 指定已有事件切点；子会话获得新的 `native-tui-*` Session、父 Session 血缘与当前 preset，继承完整历史后立即切换过去，标题按 `Name (1)`、`Name (2)`…去重；父会话保持不变。运行中先 `/cancel`。
 - 模型与 reasoning effort 由 Host `agent.model` 读写并随 Session 持久化；恢复会话和 `/reload` 沿用记录，provider 默认思考档保持自动，不固化为显式选择。preset 从 Session 记录恢复。
-- Agent Presets：`standard` / `ptc` / `minimal` / `cordis`。`/preset` 可在首个 turn 前切换当前 Session；已开始的 Session 锁定，选择用于下一次 `/new`，同时写入 `agent-preset-registry.selectedDefault`。
+- Agent Presets：`standard` / `chat` / `ptc` / `minimal` / `cordis`（顺序 1–5）。`/preset` 在当前会话仍可切换时立即生效；未记录 preset 的导入或旧会话在已有轮次后仍可切换，已记录并在其下启动过轮次的会话锁定，选择作为下一次 `/new` 的默认值并写入 `agent-preset-registry.selectedDefault`。`chat` 使用 `latest-reminder` 与网页工具，不提供文件、shell 或委派工具。
+- Goal：Host 的 `/goal <objective>`（`standard` / `ptc` / `cordis` 预设）创建持久目标，达到轮数上限或策略阻断后进入 blocked。输入框上方新增只读 Goal 状态条：在 `active`、`active (disarmed)`、`paused`、`blocked` 时显示目标、`N/M rounds` 与 blocker 文案；`complete`、清空或没有 goal 时隐藏。它跨 turn 保留并随 `--resume` 恢复，阶段与轮数来自 `goal` projection 加 `goals.get(agent)`，process-local activation 变化即时重绘。状态条只做展示，暂停/恢复/编辑/清除仍用宿主 `/goal`。
 - Workspace 列表 / 创建 / 切换 / pin / unpin / archive / unarchive；Schedule 列表 / 创建 / 删除。
 - 子代理列表（`/agents`）、后台任务列表与终止（`/jobs`）。
 - 退出后打印 Session ID 与可直接执行的 `--resume` 命令。
@@ -87,6 +94,7 @@ dnt --resume <session-id>        # 参数原样透传；退出时会打印这条
 - 模型与 reasoning effort 通过 Host `agentDefaultModel.saveSelection` 持久化，重启或 `/new` 沿用它，不回落默认。
 - `/model` 打开可搜索的模型列表，显示 Host 提供的模型角标；打开期间按 provider 独立刷新，保留搜索词和选中项，某个目录失败或变慢不阻塞其他目录更新。也可直接 `/model provider/model` 切换；连续选择以最新有效请求为准。
 - `/reasoning` 列出或切换思考强度：`/reasoning high`、`/reasoning default`（清除显式 effort）、`/reasoning map`（编辑 level → wire 映射）。输入框获得焦点时，`Shift+Tab` 按当前模型提供的档位顺序循环，末档回到首档；未显式选档时从 provider 默认档的下一档开始，没有默认档则从首档开始。它只选择档位，不修改 level → wire 映射，沿用 `/reasoning` 的保存方式，并用于后续 step。
+- `/login` 引导选择登录平台；DeepSeek 官方走 Host `deepseekAccount` 的浏览器 OAuth（默认启用的本地回调服务 `mcp-oauth-webserver` 绑定 `127.0.0.1` 随机端口）。登录成功后可选择 `deepseek-account` 路由；已登录时再次选择会先确认再移除本地凭据，Esc 取消进行中的登录。
 - `/provider` 管理第三方模型路由：添加、查看、刷新模型目录、编辑输入模态、删除。
 - `/codex` 登录 ChatGPT Codex 并查询额度。
 - `/codebuddy` 登录 CodeBuddy / WorkBuddy（内置插件，见下文）。
@@ -99,8 +107,9 @@ dnt --resume <session-id>        # 参数原样透传；退出时会打印这条
   - `standard` / `cordis` 等 native 预设直接走 `tool/call` / `tool/result` 顶层卡片；`minimal` 不暴露 `write`/`edit`。
 - 文件卡片按操作语义显示标签：新建或尚未确认操作的 `write` 显示 `Write`，Host 确认更新已有文件后显示 `Edit`，直接调用 `edit` 也显示 `Edit`。有实际 diff 时展示带行号和增删统计的差异，否则保留编号源码预览；Session 日志和 `/tool` 中的实际工具标识不变。圆点颜色表示执行状态。
 - 审批与问答 waterfall。普通选择、输入、分页和图片 overlay 使用带边框的不透明背景；审批使用屏幕下方的编号选项与分隔线，突出实际调用和原因。审批按 toolName 与 callId 精确读取本次原生或 PTC 调用的参数，展示实际命令、目标路径或 MCP 方法；无法匹配时明确显示参数不可用，不借用相邻调用。`View full request details` 可查看完整 JSON，按视觉行翻页并随窗口缩放；Esc 返回原审批，查看详情本身不批准请求。长预览会标记截断，为批准、拒绝与取消保留空间。
-- 权限问答（`approval` intent）只提供调用方声明的批准、拒绝及可选持久授权，默认选中拒绝，不显示 Other 或跳过。动作保持可见，完整权限说明可分页查看，查看详情不会授权。展示标签与授权答案值分离；Esc 或请求中止不会批准。
+- 权限问答（`approval` intent）只提供调用方声明的批准、拒绝两项动作，默认选中拒绝；带 `remember` 时在摘要与动作之间显示 `[ ] Remember my choice`（有 subject 时为 `... for this app`），`r` 或 Space 只切换勾选、不提交也不改变选中行；勾选后返回 `remember.approve` / `remember.reject`，显示文案随当前作用域切换，存在 `display.approve` 时沿用本地化文案。无 `remember` 时不显示记住开关；不显示 Other 或跳过。动作保持可见，完整权限说明可分页查看，查看详情不会授权，返回时保留勾选与选中行；Esc 或请求中止不会批准。
 - 普通问答面板支持单选与多选：Space 勾选、Enter 提交，Other 提供自由文本（多选时会与已勾选项一并返回）；每题都有 `Skip this question` 行（无选项文本题为 `Answer… / Skip this question` 菜单），跳过只返回 `{ id, selected: [] }` 并继续批次；Esc 或请求 signal 中止会以 `UserQuestionError(ASK_ABORTED)` 取消整批。
+- 内置自动电脑操作默认在 macOS / Windows 启用（`ui-cua`，平台提供方 `cua-macos` / `cua-windows`），提供应用级授权与 `remember` 记住选择、标准预设的 `cua_run_code` 及 `ptc` 的 `cua` 对象。`/cua` 查看系统权限与已保存应用决定，`/cua permission|settings <permission>` 处理 macOS 辅助功能/屏幕录制权限，`/cua reset <index>` 清除已保存的应用决定；桌面端的实时预览、动画与 app-cast 不包含在终端组合中。
 - 运行中 `Esc` / `Ctrl+C` 取消 turn；`/` 命令仍在执行时（保存配置后的连接等待、模型目录发现等）空输入的 `Esc` 取消该命令，handler 看到的是轮到本次命令的取消信号。全屏浏览历史时 `Esc` 先回到末尾并保留草稿与运行状态；已在末尾时，输入框有草稿则 `Esc` 先清空草稿，空输入才取消（overlay 聚焦时不触发）。
 
 ### 渲染与显示
@@ -126,8 +135,9 @@ dnt --resume <session-id>        # 参数原样透传；退出时会打印这条
 - 可选 `fullscreen`：TuiAltScreen + ScrollView，header/status/editor 固定，鼠标滚轮滚动、文本选择复制。向上滚动离开末尾后，输入区域上方的固定间隔行居中显示 `↓ Back to bottom · esc`，使用浅蓝文字和紧凑中性背景。点击按钮、按 `Esc` 或 `Ctrl+End` 回到最新消息并恢复自动跟随；回到末尾后恢复空白间隔。浏览历史时 Esc 保留草稿，overlay 保留自身的 Esc 操作。
 - 长会话渲染优化：每个行组件按宽度缓存结果（`MemoBlock`），`maxTranscriptEntries` 默认 600 限制每帧保留的行组件数；帧间隔按上次绘制时刻对齐并按实测帧成本自适应，内容签名未变的帧跳过重绘。
 - 工具卡片的动作关键字单独以主题蓝色高亮（shell 仍整条突出实际命令），路径和搜索表达式使用普通文字。标签统一句首大写（如 `Todo write`），`grep` / `glob` / `find` 显示为 `Search`，MCP 前缀使用大写缩写；服务名、方法名、命令和路径保持原样。shell 运行中为 `• Running command` / `• Running PS> command`，结束后改为 `• Ran …`，文件工具为 `• Read path` / `• Write path` / `• Edit path`，MCP 为 `• MCP service/tool`，PTC 为 `• Running code` / `• Ran code`，执行卡片不再追加 `running…` 尾行；文件工具标题不随时态变化，运行中保留 `running…`。shell 首行最多 120 字符，多行命令标记省略行数；路径与查询等标签最多 160 字符，路径保留末尾。展开后查看原命令，正文仍有安全预览上限。
- - `todo_write` 渲染为待办清单卡片：标题为 `• Todo write 3/5 steps`，调用未结束时追加 ` · loading…`；正文按模型写入顺序逐条显示 `√`（完成，绿色标记 + 次级正文）、`●`（进行中，黄色标记 + 加粗正文）和 `○`（待办，次级文本），首行沿用 `└` 树形缩进。成功调用不再重复 Host 的 `Updated todo list: …` 结果，失败或中断保留原因、状态行与详情入口。超过 10 条折叠为 `… N more steps`（`ctrl+o` 展开至多 200 条），任务行不换行并按实际列宽裁剪；参数无法解析或含未知状态时回退到通用参数预览。main-screen 中屏外的 ` · loading…` 与执行标题一样延后到必要的完整重绘，不为状态词清空终端历史。
-- 回合运行且有进行中的待办时，输入框上方固定显示一条进度与未完成步骤：`• Todo 3/5 steps`，其下是进行中任务（`●`，黄色加粗）与后续待办（`○`，次级文本），最多 3 条，超出显示 `… N more steps`。数据来自 Host 的 `todos` projection，原生与 PTC 的 `todo_write` 都会驱动它；任务更新时即时刷新；全部完成时固定条以 `Todo N/N steps` 停留约 2 秒再自动隐藏，清空后立即隐藏。回合结束时条带随 `Worked for …` 回执一起消失（即使最后一条待办仍是 `in_progress`），切换会话也会清空。已完成条目由计数表达，完整清单仍保留在 transcript 的 `todo_write` 卡片里。待办变化不走 transcript 的自适应流式帧节奏：`todo_write` 的调用、写入与结果到达时直接取消等待中的帧并立即重绘，固定条本身只受 pi-tui 的 16ms 帧间隔约束。
+ - `todo_write` 渲染为待办清单卡片：标题为 `• Todo write 3/5 steps`，调用未结束时追加 ` · loading…`；正文按模型写入顺序逐条显示 `√`（完成，绿色标记 + 次级正文）、`●`（进行中，黄色标记 + 加粗正文）和 `○`（待办，次级文本），首行沿用 `└` 树形缩进。成功调用不再重复 Host 的 `Updated todo list: …` 结果，失败或中断保留原因、状态行与详情入口。超过 10 条折叠为 `… N more steps`（`ctrl+o` 展开至多 200 条），任务行不换行并按实际列宽裁剪；参数无法解析、含未知状态，或不是 Host 可接受的整表快照（空白或 trim 后重复的内容、多余字段）时回退到通用参数预览。main-screen 中屏外的 ` · loading…` 与执行标题一样延后到必要的完整重绘，不为状态词清空终端历史。
+ - 回合运行且仍有待办时，输入框上方固定显示一条进度与未完成步骤：`• Todo 3/5 steps`，其下是进行中任务（`●`，黄色加粗）与后续待办（`○`，次级文本），最多 3 条，超出显示 `… N more steps`。数据来自 Host 的 `todos` projection，原生与 PTC 的 `todo_write` 都会驱动它；任务更新时即时刷新；全部完成时固定条以 `Todo N/N steps` 停留约 2 秒再自动隐藏，清空后立即隐藏。回合结束时条带随 `Worked for …` 回执一起消失（即使最后一条待办仍是 `in_progress`），切换会话也会清空。已完成条目由计数表达，完整清单仍保留在 transcript 的 `todo_write` 卡片里。待办变化不走 transcript 的自适应流式帧节奏：`todo_write` 的调用、写入与结果到达时直接取消等待中的帧并立即重绘，固定条本身只受 pi-tui 的 16ms 帧间隔约束。PTC tool root 只让 Host 提醒看到 `run_code`，因此 TUI 补上了同一 `todo-reminder` context 的 8-step 提醒；Host 自己已经添加或可直接看到 `todo_write` 时不会重复。
+- Goal 与 Todo 共用输入框上方的固定 dock 但各自渲染：Goal 行在非完成目标存在时持续显示（包括空闲、暂停、blocked 或 active-disarmed），Todo 仍只在运行中显示并在 turn 结束消失。Goal 在上、Todo 在下，使用同样的 `•` 标题与宽度裁剪；二者状态互不覆盖，不存在合并状态机。Goal 条显示 `• Goal active · 1/256 rounds` 并缩进 objective，blocked 时再加一行 blocker 文案；`active` 且 activation 为 `disarmed` 标为 `Goal active (disarmed)`；`complete` 与清空隐藏。
 - 成功的 read 默认收起，write 新建文件显示带行号的源码预览；shell 保留末尾 5 个视觉行，通用结果保留前 10 个视觉行，省略行数独立展示。工具、源码、diff、PTC 与 context 统一使用卡片底部的淡色 `Show details · ctrl+o` / `Hide details · ctrl+o`，每张卡片仅一个详情入口。折叠状态仍展示错误正文。edit 和有实际更新 diff 的 write 使用 Host 变更元数据，展示 `(+N -N)`、行号、红绿增删行和附近上下文，默认最多 24 个 diff 行；超出计算预算的变更范围用 `~` 标记估算计数，整文件替换保留删除和新增两侧样本。空文件、行尾换行不虚增行数；没有实际 diff 时不推测旧内容。`/diff` 可分页查看会话记录的 diff，仍受预览上限约束。
 - 工具首行的 `•` 用颜色区分状态：黄色运行、绿色完成、红色失败、灰色停止，不额外增加完成提示行；标题保持单行，错误/停止原因继续展示，`plain` 主题不着色。write 在 Host 确认更新后可由 `Write` 改为 `Edit`。main-screen 可见执行标题立即从 `Running` 改为 `Ran`；已进入终端滚动历史的标题和圆点延后到必要的完整重绘再刷新，避免为状态变化清空历史；fullscreen 直接使用最新状态。默认 main-screen 不支持点击卡片；fullscreen 下点击卡片首行或详情行可单独展开/收起，正文点击不切换。`Ctrl+O` 在两种模式下均切换所有保留工具卡片和 context 正文。
 - 审批在屏幕下方突出实际命令、原因与 cwd，所有操作带编号：方向键或编号键移动选择，Enter 才确认，Esc 取消；列表以拒绝开头并默认选中它，误按 Enter 只会拒绝而不会放行，允许必须显式移动选择。详情页完整展示调用参数。单次允许显示 `✓ You approved … this time`，拒绝和取消分别显示真实结果。只提供 Host 声明的操作和授权范围，原生单次审批不会增加长期授权选项。
@@ -161,7 +171,7 @@ dnt --resume <session-id>        # 参数原样透传；退出时会打印这条
 
 ### 扩展与集成
 
-- 默认集成官方 `@deepseek-ai/dsh-computer-use`、`@deepseek-ai/dsh-experimental-computer-use-cua-driver-native`、`@deepseek-ai/dsh-mcp-client` 与 `mcp-resources`。
+- 默认集成官方内置 CUA（`@deepseek-ai/dsh-cua`、`@deepseek-ai/dsh-computer-use` 与可选的 `@deepseek-ai/dsh-cua-macos` / `dsh-cua-windows`）、`@deepseek-ai/dsh-mcp-client` 与 `mcp-resources`。
 - MCP 服务配置持久化到 `mcp-manager.servers`，变更实时 reconcile，无需重启，见[MCP 服务](#mcp-服务)。
 - `/plugins` 列表 / 官方市场 / 检查 / 安装 / 移除 / 启停（带确认，实时应用）。
 - `/settings` 引导式 TUI 配置页与 Host 命名空间内嵌编辑器，见[配置](#配置)。
@@ -192,9 +202,11 @@ dnt --resume <session-id>        # 参数原样透传；退出时会打印这条
 | `/help` | 本地命令、宿主命令、按键提示 |
 | `/new` | 复用当前进程访问过的同 workspace、preset 空白 Session，或新建后切换 |
 | `/init` | 在当前项目生成 `AGENTS.md` 贡献指南（已存在则不覆盖） |
-| `/sessions` | 列出本终端创建的 Session |
+| `/sessions` | 列出本终端创建的 Session（含已接受标题） |
 | `/resume <id>` | 恢复指定 Session |
-| `/status` | Session、cwd、模型、状态、事件数 |
+| `/rename <title>` | 重命名当前 Session 并立即更新 header、窗口标题与会话列表 |
+| `/fork [event-seq]` | 从最近完整回合或指定 event seq 分叉当前 Session 并切换到子会话；复制完整历史，子会话标题按 `(N)` 去重 |
+| `/status` | Session、标题（如有）、cwd、模型、状态、事件数 |
 | `/context` | 参考面板式布局：窗口点阵（占用部分按分类着色）与右侧图例并排，图例给出系统提示词 / 工具定义 / 对话消息的占比与剩余空间（各项以窗口为分母，合计 100%）；下方给出压缩触发点及调整命令。窄终端自动改为上下堆叠 |
 | `/context threshold [percent]` | 为当前 preset 中的选中模型预览并保存自动压缩检查线。超预算时可选择最高可行的整数百分比，保存后按提示重载当前会话 |
 | `/skill [<name>\|list [page]\|read <name>]` | 选择技能并暂存调用（Enter 发送）、分页查看全表、或阅读正文 |
@@ -212,6 +224,7 @@ dnt --resume <session-id>        # 参数原样透传；退出时会打印这条
 | `/model [provider/model]` | 打开可搜索的模型列表或直接切换；选择同时保存为默认模型 |
 | `/reasoning [effort\|default\|map]` | 列出或切换思考强度并保存；`default` 清除显式 effort；`map` 引导编辑 level → wire 映射 |
 | `/provider [add\|list\|edit [route]\|models <route>\|input [provider/model]\|remove <route>]` | 配置或查看 provider；刷新模型目录；编辑输入模态；删除 route |
+| `/login` | 引导选择 CodeBuddy / Codex / DeepSeek 官方登录；DeepSeek 已登录时确认登出 |
 | `/codex [status\|setup\|login [browser\|device]\|logout\|models [refresh]\|help]` | ChatGPT Codex 登录、路由、模型目录与额度 |
 | `/codebuddy [status\|login [cn\|en\|all]\|logout [cn\|en\|all]\|models [refresh]\|quota\|checkin\|prompt [show\|reset]\|doctor]` | CodeBuddy / WorkBuddy 账号与模型 |
 | `/mode [manual\|accept-edits\|plan\|auto\|off]` | 打开模式选择器或切换当前会话模式 |
@@ -249,6 +262,7 @@ Plan 保留工具目录，用策略和最终 guard 限制受控调用；`exit_pl
 | `/schedule [list [offset] [all\|active\|inactive]\|add <seconds> <title>\|create [JSON]\|view\|edit\|pause\|resume\|run\|delete\|history <id>]` | 宿主全部任务的分页、创建、编辑、暂停/恢复、立即投递、删除和历史；新任务默认投递到当前 Session |
 | `/jobs [kill <id>]` | 列出或终止后台任务 |
 | `/agents` | 列出子代理树，含层级、名称、活动状态与无法读取的子树 |
+| `/cua [status\|permission <permission>\|settings <permission>\|reset <index>]` | 查看内置 CUA 系统权限与已保存应用决定；macOS 申请权限/打开系统设置；清除已保存的应用决定 |
 | `/settings [tui\|host\|edit [ns]\|items <ns> <field>\|set <ns> <json>]` | 引导式 TUI 配置页、Host 命名空间编辑器，或脚本化写入 |
 
 ### 文件与导出
@@ -552,7 +566,7 @@ Schedule 新存储格式不支持旧程序直接打开。正式升级前备份 D
 
 配置写入 profile 的 `mcp-manager.servers`。核心 manager 直接创建和回收 `mcp-client` 实例，settings 变更会实时 reconcile，因此新增、修改、删除服务都无需重启 TUI。
 
-`/mcp list` 显示连接状态和授权阶段。出现 `waiting for authorization` 时，在 profile 的 `cordis.patch.yml` 启用回调服务，随后运行 `/mcp auth <name>` 并在 Host 所在机器的浏览器中打开终端给出的 URL。
+`/mcp list` 显示连接状态和授权阶段。出现 `waiting for authorization` 时运行 `/mcp auth <name>`，并在 Host 所在机器的浏览器中打开终端给出的 URL。默认 bundle 已启用 `mcp-oauth-webserver`；自定义 profile 若关闭了它，可在 `cordis.patch.yml` 中重新启用：
 
 ~~~yaml
 - id: mcp-oauth-webserver
@@ -607,7 +621,7 @@ node scripts/bench-stream-paint.mjs --legacy-box
 ~~~sh
 pnpm build
 pnpm pack --pack-destination .tmp
-DSH_HOME=/tmp/dsh-native-tui-approval-home dsh plugin --profile tui add .tmp/dsh-native-tui-0.2.3-alpha.4.tgz
+DSH_HOME=/tmp/dsh-native-tui-approval-home dsh plugin --profile tui add .tmp/dsh-native-tui-0.3.0-rc.2.tgz
 DSH_HOME=/tmp/dsh-native-tui-approval-home node scripts/fake-tty-approval.mjs
 ~~~
 
@@ -625,6 +639,13 @@ node scripts/fake-tty-main-screen-scroll.mjs # main-screen 长 transcript
 node scripts/fake-tty-todo-reminder.mjs      # 清单连续 8 个 step 未更新时的对账提醒与折叠上下文行
 node scripts/fake-tty-model-picker.mjs       # /model 选择器与冷/热路径耗时（需网络：查 CodeBuddy 目录）
 node scripts/fake-tty-context.mjs            # /context 占用、点阵、图例与剩余空间（自建 mock provider）
+node scripts/fake-tty-question.mjs           # 普通问答与 approval remember 四条路径（真实 Host waterfall）
+node scripts/fake-tty-login.mjs              # DeepSeek 官方登录、浏览器回调、登出与取消（本地 mock Platform + 假浏览器）
+node scripts/fake-tty-session-title.mjs      # /rename 更新 header、OSC 0、/sessions 且恢复后保留
+node scripts/fake-tty-goal.mjs             # /goal active、blocked、paused、跨 --resume 持久与清除（自建 mock provider）
+node scripts/fake-tty-fork.mjs             # /fork 默认/显式边界、切换 child、标题 (1)/(2)、/sessions 与父子历史（自建 mock provider）
+node scripts/fake-tty-cua.mjs                # 内置 CUA 提供方加载、cua_run_code 注册与 /cua 状态（不操作真实桌面）
+node scripts/fake-tty-preset-locked.mjs      # 无 preset 记录会话的切换、下一轮前记录选择与回合后锁定
 node scripts/fake-tty-compaction-threshold.mjs # 按模型设置检查线、重载和真实 Host 触发（自建 mock provider）
 node scripts/fake-tty-skills.mjs             # /skill 列表、分页、标签、选择过滤与真实调用链路（自建临时 workspace 与技能）
 node scripts/fake-tty-reasoning-cycle.mjs    # Shift+Tab 编码、连按、草稿、弹窗及 level → wire 映射（自建临时 profile 与 mock provider）
@@ -638,7 +659,9 @@ node scripts/fake-tty-permission-restart.mjs       # minimal 同会话 Agent 重
 node scripts/fake-tty-command-cancel.mjs           # Esc 取消执行中的 /provider 目录发现；本地挂起端点保证命令仍在飞行
 ~~~
 
-升级核心时，先运行 `node scripts/registry-install-smoke.mjs`，将输出的 CLI 绝对路径设为 `DSH_CLI_ENTRY`，再运行 `node scripts/upgrade-core-e2e.mjs`。设置 `DSH_TUI_TGZ` 可在四套独立 profile 安装并启动实际打包产物。额外设定 `DSH_BASELINE_CLI_ENTRY` 和 `DSH_BASELINE_TUI_TGZ`，可生成并恢复 rc.5 会话。版本断言默认读取仓库版本，可用 `DSH_EXPECTED_CORE` 指定。
+> 上述自建 profile 的探针仍通过真实 Host 启动插件；若本机默认 `dsh` CLI 与当前插件的 peer 版本不匹配（例如仍为旧版 `0.2.3-alpha.4`），需先将 `DSH_CLI_ENTRY` 指向目标版本的 CLI 后再运行。
+
+升级核心时，先运行 `node scripts/registry-install-smoke.mjs`，将输出的 CLI 绝对路径设为 `DSH_CLI_ENTRY`，再运行 `node scripts/upgrade-core-e2e.mjs`。设置 `DSH_TUI_TGZ` 可在五套独立 profile 安装并启动实际打包产物（standard / chat / ptc / minimal / cordis）；chat 同时断言 `latest-reminder` 的日期/语言行与不暴露文件或 shell 工具。额外设定 `DSH_BASELINE_CLI_ENTRY` 和 `DSH_BASELINE_TUI_TGZ`，可生成并恢复 rc.5 会话。版本断言默认读取仓库版本，可用 `DSH_EXPECTED_CORE` 指定。
 
 - `scripts/rc1-capabilities-e2e.mjs` 验证 standard 和 ptc 的 Schedule 管理、补丁、未读编辑拒绝及真实磁盘变更。
 - `scripts/fake-tty-mcp-oauth.mjs` 使用 `DSH_TUI_TGZ` 启动打包产物，在本地验证 OAuth 添加、回调、取消和退出授权。
@@ -692,23 +715,30 @@ npm 路径预留在 `publish-npm` job，默认跳过：需要仓库变量 `NPM_P
 - 远端连接未实现。
 - MCP 状态覆盖初始激活与运行中的工具注销，但 `dsh-mcp-client` 未暴露「重连进行中」的中间态。
 - 自动压缩阈值、摘要路径和会话恢复已在隔离 Host 与模拟模型上验证。真实本地模型应用新策略后的摘要效果仍待复测。
+- CUA 原生 helper 的系统权限与真实桌面操作需在桌面环境授予；隔离环境只能验证组合加载、工具注册与权限状态读取。
 
 详见[架构文档](docs/design-task-feature-dsh-native-tui-host-native.md)第 6 节。
 
 ## 兼容性
 
-- DSH 依赖统一为 `0.2.3-alpha.4`，Cordis 为 `4.2.0-alpha.3`，Schemastery 为 `3.20.0-alpha.3`。升级前备份旧版本的 profile 与会话数据，回退时使用该数据副本：alpha.3 写入的 SQLite store（事件行化）与带 `origin: side` 的会话头部无法被 alpha.2 读取。旧核心无法读取含 `workspace-root/change` 的会话日志。
+- DSH 依赖统一为 `0.3.0-rc.2`，Cordis 为 `4.2.0`，Schemastery 为 `3.20.0`。升级前备份旧版本的 profile 与会话数据；回退时依赖、锁文件、profile 与数据同批回退。0.3.0-rc.2 新增的 `origin: rewind` V4 会话头部会被 `0.2.3-alpha.4` 核心拒绝；更早 alpha.3 写入的 SQLite store（事件行化）与带 `origin: side` 的会话头部仍按历史限制无法被 alpha.2 读取。
+- 0.3.0-rc.2 将执行环境统一为执行主机：`environment` → `host`、`ENVIRONMENT_*` → `HOST_*`，删除 `dsh-environment*` 与 `dsh-cua-bundle`；本 bundle 只挂 `@deepseek-ai/dsh-base` 与 `dsh-native-tui`，不引用被删包。base 新增的 `working-directory-context` 行自动提供当前工作目录上下文，旧 `working-directory` 行仍保留；旧日志里的 `workspace-root/change.environment` 由核心按本地主机读取，TUI 只依赖 `cwd`。自定义 profile 的 `agent-loop.agents:` 声明式配置只警告并被忽略，客户端/插件需通过 `ctx.agents.create/resume` 创建或恢复 Agent。
+- 0.3.0-rc.2 的投影读取使用 `sessionProjections.getProjections()`；投影单元抛错时停在已接受前缀并标记 `meta.*.error`，TUI 会过滤失败键（上下文、统计或待办退化为未知/隐藏），不会把陈旧前缀展示为当前状态。权限问答直接消费新的 `remember` 契约，`agent-preset-registry` 通过覆盖 base 的禁用行启用，避免重复行导致 `selectedDefault` 无法保存。
+- 后续迁移把 `/login` 的 DeepSeek 官方登录接到 `deepseekAccount`：`mcp-oauth-webserver` 默认启用（仍只绑定 `127.0.0.1` 随机端口），自定义 profile 显式 `disabled: true` 时登录会提示启用；账号登录、浏览器回调与登出均不打印凭据。
+- 后续迁移用内置 CUA 替换 `@deepseek-ai/dsh-experimental-computer-use-cua-driver-native`：`cordis.patch.yml` 挂载 `ui-cua` 与 `cua-runtime` 组，默认 `enabled: true`；依赖包含 `@deepseek-ai/dsh-cua`、`@deepseek-ai/dsh-computer-use`，可选平台包为 `@deepseek-ai/dsh-cua-macos` / `@deepseek-ai/dsh-cua-windows`。自定义 profile 若仍覆盖旧 `computer-use-cua-driver-native` 行需移除；关闭电脑操作可将 `ui-cua` 的 `config.enabled` 设为 `false`。
+- Session 标题读取 base `session-title` 的 `title` 投影（冷会话用 `getProjectionsFromCache`），`/rename` 调用 `sessionTitle.rename` 写入 `session/title` 用户标题事件；显示层只做终端安全清洗，不改变标题生成策略。
+- Goal 条读取 base `goal` 投影与 `goals.get(agent)`；`goal/activation-changed` 只影响当前 Session。Goal 状态条只呈现状态，不复制 Web GoalBar 的编辑等快捷按钮。`/fork` 用 `Session.readonlyView().fork()` 加 `agents.createFromData(...)` 自建 owned child，使用 `native-tui-*` id 与 `parentSession`；没有走会丢弃 handle 的 `SessionController.fork` Remote。
 - 0.2.3-alpha.4 把 `dsh-session` 拆成 `dsh-session-store` / `dsh-session-data`，并移除 `Session.create` 等旧构造器。本 bundle 不直接构造 Session，只有单元测试使用；自定义扩展应按升级指南改用 `ctx.sessionData`。
 - `/workspaces archive-all` 归档当前（或指定）工作区的全部未归档会话；当前会话属于该工作区时拒绝。该操作包含其他前端创建的会话。
 - standard / ptc 预设从 `@deepseek-ai/dsh-agent-preset/skills` 加载 `dsh-doc` 与 `dsh-upgrade-plugin`；后者用于修复升级后因兼容性被拒的插件。
 - `run_code` 卡片在子调用共享同一活动时显示 `· N commands` 等摘要，展开后同时显示代码与子调用列表。
-- pi-ai 1.8.0 收缩了模型目录；用户 profile 的显式 `models` 若含被移除的 ID 会得到 missing-catalog 诊断。
+- 发布版 0.3.0-rc.2 将 pi-ai 升到 `^1.9.0`（模型目录移除 22 个、新增 55 个 ID）；用户 profile 的显式 `models` / `modelOverrides` 若含被移除的 ID 会得到 missing-catalog 诊断。本地 core `master` 另有尚未随 npm `0.3.0-rc.2` 发布的 pi-ai 1.10.0（再移除 39 个模型 ID）与缺失图片宽高默认上限 2000px 等变更，待后续预发布再单列复核。
 - 自定义 profile 应移除 `tool-working-directory` 和已删除的 Python PTC 条目，并为使用 DeepSeek 官方模型或搜索的组合提供 `deepseekAuth`。Node PTC 默认使用 scoped REPL，通过 `inspect()` 回传模型需要的工具结果。
 - DeepSeek 自定义模型的 `imageMaxBytes` 改为 `imageTargetBytes`。pi 路由使用 `requestImageMaxBytes` 限制单图，同时受 `maxRequestImageBytes` 和 `requestImageBudgetCount` 分摊约束。
 - rc.5 起基础组合不再固定网页搜索提供方：`deepseek-official` / `deepseek-account` 路由上的 `web_search` 使用 Messages 搜索（不按次收费、按模型 token 计费，并向会话日志追加 `web/deepseek-search-llm-request`），其他路由与没有模型请求的调用仍用 DeepSeek Search API。若把 DeepSeek 路由的 `baseURL` 指向网关，需在 profile 的 `@deepseek-ai/dsh-web` 行固定 `searchProvider: deepseek-search-api`，否则搜索会把凭据发往官方端点。
 - 三套 preset 显式设置 `tool-subagent-control.interrupt: false`，模型不再获得 `interrupt_agent`；需要在 profile patch 中覆盖该行以恢复。
 - 从 rc.1 升级时，若 profile 的 `cordis.patch.yml` 含 `- id: mcp-manager` / `name: dsh-native-tui/mcp-manager` 覆盖，需改为 `name: '@deepseek-ai/dsh-mcp-manager'` 并保留原 `servers` 配置；否则 rc.2 会跳过该行（`name mismatch`），其中的 MCP 服务不会加载。`serverName` 是多余字段，可以保留。
-- Preset patch 从 `@deepseek-ai/dsh-web-app` 的 standard/ptc/minimal/cordis 复制而来：standard/ptc/minimal 需要 `subagent-model-selection-settings` Host 行，cordis 需要 cordis host-runner。
+- Preset patch 从 `@deepseek-ai/dsh-web-app` 的 standard/chat/ptc/minimal/cordis 复制而来：standard/ptc/minimal 需要 `subagent-model-selection-settings` Host 行，cordis 需要 cordis host-runner；chat 的 `latest-reminder` 由 Host CLI 依赖闭包提供，不在插件自身 `dependencies` 中重复声明。
 - 0.2.3-alpha.3 把工具执行器改为根注册表：PTC 预设的行是 `id: tool-registry-ptc` / `name: '@deepseek-ai/dsh-tool-registry-ptc'`（原 `tool-executor-ptc`）。`@deepseek-ai/dsh-tool-cordis/host` 入口已移除，Host 检查提供方由 `@deepseek-ai/dsh-cordis-host-runner` 直接注册，因此本 bundle 不再挂 `cordis-inspect-providers` 行。自定义 profile 若仍引用旧包名或旧子路径，会在加载阶段失败。
 - 本 bundle 在 `workspace-changes` 行把 `timeoutMs` 钉在 30000：核心 0.2.3-alpha.3 的默认值降为 3000，单条 git 快照命令超过 3 秒的轮次不再记录改动，`/changes`、`/diff` 与改动卡片会一起消失。大型或冷缓存仓库若接受该代价，可在 profile patch 中删掉这个 `config`。
 - 来自独立服务器条目或连接器插件的 MCP 服务在 `/mcp list` 中标为 `plugin registration`。`/mcp remove` 会提示从声明该服务的配置或插件管理。子代理默认模型保存在 `subagent-model-selection-settings`，可用 `/settings host` 编辑。

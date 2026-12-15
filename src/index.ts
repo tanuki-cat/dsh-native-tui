@@ -5,6 +5,7 @@ import { clearReloadSession, peekReloadSession, rememberReloadSession, RESUME_EN
 import { ensureLauncher, parseProfileArg } from './runtime/launcher.js'
 import { debug } from './debug.js'
 import { installMcpRecovery } from './runtime/mcp-recovery.js'
+import { installTodoReminderFallback } from './runtime/todo-reminder.js'
 
 /** Cordis plugin name. */
 export const name = 'native-tui'
@@ -86,6 +87,8 @@ export async function apply(ctx: Context, config: TuiConfig): Promise<void> {
   ctx.effect(() => offSettings)
   const offMcpRecovery = installMcpRecovery(ctx)
   ctx.effect(() => offMcpRecovery)
+  const offTodoReminder = installTodoReminderFallback(ctx)
+  ctx.effect(() => offTodoReminder)
 
   const exit = (code: number): void => {
     if (exiting) return

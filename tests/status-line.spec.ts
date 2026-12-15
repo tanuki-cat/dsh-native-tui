@@ -54,6 +54,11 @@ describe('renderStatusRows', () => {
     expect(full(status)).toContain('/tmp/work')
   })
 
+  it('shows the accepted session title in the header without dropping the session id', () => {
+    const { state } = painted({ sessionTitle: 'Fix TUI login' })
+    expect(state.header).toBe('Test TUI · Fix TUI login\nsession-1')
+  })
+
   it('groups model and effort, workspace, state, context and metrics with dots', () => {
     const { status } = painted({ attachmentCount: 2 })
     // The first line says where the session is and what it is doing; the second
@@ -330,6 +335,14 @@ describe('terminalWindowTitle', () => {
     expect(label).toBe('dsh · ' + 'x'.repeat(47) + '…')
     const emojiLabel = terminalWindowTitle('dsh', '/tmp/' + 'a'.repeat(46) + '🚀tail')
     expect(emojiLabel).toBe('dsh · ' + 'a'.repeat(46) + '…')
+  })
+
+  it('appends a bounded session title while retaining the workspace label', () => {
+    expect(terminalWindowTitle('DeepSeek Harness', '/work/repo', 'Fix TUI login'))
+      .toBe('DeepSeek Harness · Fix TUI login · repo')
+    expect(terminalWindowTitle('dsh', '/work/repo', 't'.repeat(80)))
+      .toBe('dsh · ' + 't'.repeat(47) + '… · repo')
+    expect(terminalWindowTitle('dsh', '/work/repo', 'line\nbreak\u0007')).toBe('dsh · line break · repo')
   })
 
   it('evaluates dynamic StatusBar separators and caches rendered rows', () => {
