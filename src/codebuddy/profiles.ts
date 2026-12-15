@@ -10,6 +10,8 @@
  * @module dsh-native-tui/codebuddy/profiles
  */
 
+import { randomUUID } from 'node:crypto'
+
 /** Route key of one deployment; also the credential record id. */
 export type ProfileId = 'codebuddy' | 'codebuddy-en'
 
@@ -48,6 +50,11 @@ export interface CodeBuddyProfile {
   headers(token?: string, extra?: Record<string, string>): Record<string, string>
   /** Extra headers the chat endpoint needs on top of `headers`. */
   readonly chatExtraHeaders?: Record<string, string>
+  /**
+   * Send the per-request conversation identity headers. The international
+   * gateway rejects chat calls without them with HTTP 400 code 11128.
+   */
+  readonly sendsConversationIdentity?: boolean
   /** Extra outbound payload normalization; only the international gateway needs it. */
   readonly normalizePayload?: (payload: Record<string, unknown>) => void
   /**
@@ -233,6 +240,23 @@ function enHeaders(token?: string, extra: Record<string, string> = {}): Record<s
   return headers
 }
 
+/**
+ * Conversation identity for one outbound chat request.
+ *
+ * The international gateway requires all three UUID headers on every call;
+ * without them it returns HTTP 400 code 11128 (request illegal). They identify
+ * one request, so each physical send gets a fresh set, including endpoint
+ * fallbacks and replays.
+ * @returns the headers to merge into one outbound send.
+ */
+export function conversationIdentityHeaders(): Record<string, string> {
+  return {
+    'X-Conversation-ID': randomUUID(),
+    'X-Conversation-Request-ID': randomUUID(),
+    'X-Conversation-Message-ID': randomUUID(),
+  }
+}
+
 /** International WorkBuddy deployment. */
 export const enProfile: CodeBuddyProfile = {
   id: 'codebuddy-en',
@@ -248,6 +272,7 @@ export const enProfile: CodeBuddyProfile = {
   authHosts: ['www.workbuddy.ai', 'workbuddy.ai'],
   headers: enHeaders,
   chatExtraHeaders: { Accept: 'application/json, text/event-stream' },
+  sendsConversationIdentity: true,
   normalizePayload: normalizeEnPayload,
   seedModels: EN_SEED_MODELS,
 }

@@ -13,7 +13,7 @@ import { LlmError, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { FinishReason, StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm'
 import { readBoundedResponseText } from '../runtime/http-body.js'
 import { classifyFailure, gatewayCodeOf, hintForGatewayError, redact } from './errors.js'
-import { DEFAULT_STREAM_IDLE_TIMEOUT_MS, type CodeBuddyProfile } from './profiles.js'
+import { conversationIdentityHeaders, DEFAULT_STREAM_IDLE_TIMEOUT_MS, type CodeBuddyProfile } from './profiles.js'
 import type { SseFrame } from './sse.js'
 import { decodeSse } from './sse.js'
 
@@ -123,6 +123,7 @@ async function postChat(
       ...profile.headers(access),
       'Content-Type': 'application/json',
       ...(profile.chatExtraHeaders ?? {}),
+      ...(profile.sendsConversationIdentity === true ? conversationIdentityHeaders() : {}),
     },
     body,
     redirect: 'error',

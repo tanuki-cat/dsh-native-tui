@@ -478,7 +478,9 @@ Schedule 新存储格式不支持旧程序直接打开。正式升级前备份 D
 
 ### 系统提示词与指纹校验
 
-国内网关会做客户端指纹校验：系统提示里出现第三方 agent 的原文措辞，会返回 HTTP 400 `code 11128`（`Illegal API invocation from an unapproved channel`）。`codebuddy` 路由在发送前把已测到的指纹片段改写为中性表述——无论提示放在 `system` 字段还是 in-history 的 system 消息里（TUI 走后者）——其余提示（工具说明、工作区规则、用户指令）逐字保留。国际版不做该校验。
+国内网关会做客户端指纹校验：系统提示里出现第三方 agent 的原文措辞，会返回 HTTP 400 `code 11128`（`Illegal API invocation from an unapproved channel`）。`codebuddy` 路由在发送前把已测到的指纹片段改写为中性表述——无论提示放在 `system` 字段还是 in-history 的 system 消息里（TUI 走后者）——其余提示（工具说明、工作区规则、用户指令）逐字保留。
+
+国际版不做系统提示词指纹改写，但每次 chat 请求必须携带 `X-Conversation-ID`、`X-Conversation-Request-ID`、`X-Conversation-Message-ID` 三个会话身份请求头；缺少时返回 HTTP 400 `code 11128`（`request illegal`）。`codebuddy-en` 路由为每次发送生成新的 UUID，包括端点回退和 401 重放。
 
 校验只针对系统提示：同一段文字出现在 user 消息或工具结果里不会被拦。匹配的是原文措辞而不是语义——换一种说法、调整语序或替换个别词都能通过，所以命中范围很小：
 
@@ -698,7 +700,7 @@ npm 路径预留在 `publish-npm` job，默认跳过：需要仓库变量 `NPM_P
 | 首个请求报 `MISSING_CREDENTIAL` | 没有可用凭据：`/provider add` 配置 key，或 export 对应环境变量 |
 | `/model` 列表为空 | llm-pi-ai 在凭据缺失时会故意返回空列表，先确认 credential 状态（`/provider list`） |
 | `/codex login` 后模型不可见 | 跑 `/codex status` 看路由与凭据；必要时 `/codex setup` 补路由 |
-| CodeBuddy 报 `code 11128` | 客户端指纹校验未通过，见[系统提示词与指纹校验](#系统提示词与指纹校验) |
+| CodeBuddy 报 `code 11128` | 渠道校验未通过：国内版检查系统提示指纹，国际版要求每次请求带三项会话身份请求头。已由内置插件处理，详见[系统提示词与指纹校验](#系统提示词与指纹校验)；若仍失败，确认使用的是重新构建/打包后的插件 |
 | CodeBuddy 路由注册失败 | `llm-pi-ai` 里存在同名 route，先 `/provider remove codebuddy` |
 | 本地模型过早自动压缩，或提示 `summary is not smaller than the shadowed content` | 等会话空闲后执行 `/compact`，或用 `/context threshold` 按模型调整检查线。见[自动压缩排障](docs/troubleshooting-context-compaction.md) |
 | 终端出现 `(node warning)` | 正常：warning 被暂存，退出后才输出，避免覆盖画面 |

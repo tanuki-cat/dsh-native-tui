@@ -628,6 +628,78 @@ describe('codebuddy chat transport', () => {
     expect(chunks.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } })
   })
 
+  it('sends a fresh conversation identity on each EN send including endpoint fallback', async () => {
+    const seen: Record<string, string>[] = []
+    let calls = 0
+    vi.stubGlobal('fetch', async (_url: string, init: { headers: Record<string, string> }) => {
+      seen.push(init.headers)
+      calls += 1
+      if (calls === 1) return new Response('', { status: 404 })
+      return sse([JSON.stringify({ choices: [{ delta: { content: 'hi' }, finish_reason: 'stop' }] })])
+    })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of streamChat({
+      profile: enProfile,
+      model: 'chat-a',
+      payload: { model: 'chat-a', messages: [], stream: true },
+      access: 'token',
+    })) chunks.push(chunk)
+    expect(seen).toHaveLength(2)
+    expect(seen[0]?.Authorization).toBe('Bearer token')
+    expect(seen[1]?.Authorization).toBe('Bearer token')
+    const keys = ['X-Conversation-ID', 'X-Conversation-Request-ID', 'X-Conversation-Message-ID'] as const
+    const ids = seen.flatMap(headers => keys.map(key => headers[key]))
+    for (const id of ids) {
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u)
+    }
+    expect(new Set(ids).size).toBe(6)
+    expect(chunks.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } })
+  })
+
+  it('mints a new conversation identity for the 401 replay', async () => {
+    const seen: Record<string, string>[] = []
+    let calls = 0
+    vi.stubGlobal('fetch', async (_url: string, init: { headers: Record<string, string> }) => {
+      seen.push(init.headers)
+      calls += 1
+      if (calls === 1) return new Response('{}', { status: 401 })
+      return sse([JSON.stringify({ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] })])
+    })
+    for await (const _chunk of streamChat({
+      profile: enProfile,
+      model: 'chat-a',
+      payload: { model: 'chat-a', messages: [], stream: true },
+      access: 'stale',
+      reauthorize: async () => 'fresh',
+    })) { /* drain */ }
+    expect(seen.map(headers => headers.Authorization)).toEqual(['Bearer stale', 'Bearer fresh'])
+    for (const headers of seen) {
+      expect(headers['X-Conversation-ID']).toMatch(/^[0-9a-f-]{36}$/u)
+      expect(headers['X-Conversation-Request-ID']).toMatch(/^[0-9a-f-]{36}$/u)
+      expect(headers['X-Conversation-Message-ID']).toMatch(/^[0-9a-f-]{36}$/u)
+    }
+    expect(seen[0]?.['X-Conversation-ID']).not.toBe(seen[1]?.['X-Conversation-ID'])
+    expect(seen[0]?.['X-Conversation-Request-ID']).not.toBe(seen[1]?.['X-Conversation-Request-ID'])
+    expect(seen[0]?.['X-Conversation-Message-ID']).not.toBe(seen[1]?.['X-Conversation-Message-ID'])
+  })
+
+  it('does not send conversation identity headers on the CN route', async () => {
+    let seen: Record<string, string> = {}
+    vi.stubGlobal('fetch', async (_url: string, init: { headers: Record<string, string> }) => {
+      seen = init.headers
+      return sse([JSON.stringify({ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] })])
+    })
+    for await (const _chunk of streamChat({
+      profile: cnProfile,
+      model: 'chat-a',
+      payload: { model: 'chat-a', messages: [], stream: true },
+      access: 'token',
+    })) { /* drain */ }
+    expect(seen).not.toHaveProperty('X-Conversation-ID')
+    expect(seen).not.toHaveProperty('X-Conversation-Request-ID')
+    expect(seen).not.toHaveProperty('X-Conversation-Message-ID')
+  })
+
   it('rotates once on 401 and retries with the fresh token', async () => {
     const tokens: string[] = []
     let calls = 0
