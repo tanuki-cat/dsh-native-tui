@@ -34,7 +34,7 @@ import { createTerminalTheme } from './terminal-theme.js'
 import type { TranscriptBlock, TranscriptEntry } from './transcript.js'
 import { TranscriptBody } from './transcript-body.js'
 import { TranscriptRenderer } from './transcript-renderer.js'
-import { WAIT_ROW_TICK_MS, TurnStatus, WaitStatusLine, type WaitRetry } from './waiting.js'
+import { WAIT_ROW_TICK_MS, TurnStatus, WaitStatusLine, type TurnStatusSnapshot, type WaitRetry } from './waiting.js'
 import { TodoPanel } from './todo-panel.js'
 import { GoalPanel } from './goal-panel.js'
 import { FullscreenDock } from './fullscreen-dock.js'
@@ -424,6 +424,18 @@ export class TranscriptFrames {
   beginWait(retry?: WaitRetry): void {
     this.turnStatus.begin(retry)
     if (this.waitTicker === undefined) this.waitTicker = setInterval(() => { this.schedule(true) }, WAIT_ROW_TICK_MS)
+    this.schedule(true)
+  }
+
+  /** Capture the wait row state before a session switch clears it. */
+  captureTurnStatus(): TurnStatusSnapshot { return this.turnStatus.snapshot() }
+
+  /** Restore the wait row after a failed session switch re-attached the old Session. */
+  restoreTurnStatus(snapshot: TurnStatusSnapshot): void {
+    this.turnStatus.restore(snapshot)
+    if (snapshot.since !== undefined && this.waitTicker === undefined) {
+      this.waitTicker = setInterval(() => { this.schedule(true) }, WAIT_ROW_TICK_MS)
+    }
     this.schedule(true)
   }
 

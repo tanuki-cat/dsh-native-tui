@@ -51,6 +51,23 @@ function addressesArrayIndex(op: SettingsPathOp): boolean {
   return op.path.some(segment => ARRAY_INDEX_SEGMENT.test(segment))
 }
 
+/** Whether a path currently resolves to an object or array (a whole subtree). */
+function resolvesToContainer(value: unknown, path: readonly string[]): boolean {
+  let current = value
+  for (const segment of path) {
+    if (current === null || typeof current !== 'object') return false
+    current = Array.isArray(current) ? current[Number(segment)] : (current as Record<string, unknown>)[segment]
+  }
+  return current !== null && typeof current === 'object'
+}
+
+/** Container-wide or index-addressed edits cannot be replayed from a stale snapshot. */
+function touchesContainer(op: SettingsPathOp, value: Record<string, unknown>): boolean {
+  if (addressesArrayIndex(op)) return true
+  if (op.op === 'set' && op.value !== null && typeof op.value === 'object') return true
+  return resolvesToContainer(value, op.path)
+}
+
 /**
  * Apply path edits and return the namespace's refreshed descriptor.
  *
@@ -78,6 +95,7 @@ export async function writeSettingsOps(
     if (ops.some(addressesArrayIndex)) throw error
     const fresh = findSettingsNamespace(settings, ns)
     if (fresh === undefined) return undefined
+    if (ops.some(op => touchesContainer(op, fresh.value))) throw error
     await settings.mutate(ns, ops, fresh.revision)
   }
   return findSettingsNamespace(settings, ns)

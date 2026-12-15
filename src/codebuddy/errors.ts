@@ -110,7 +110,7 @@ const SECRET_PATTERNS: readonly [RegExp, string][] = [
 
 /** The gateway's numeric code as it appears in a raw error body. */
 function businessCodeIn(text: string): unknown {
-  const match = /"code"\s*:\s*(-?\d+)/u.exec(text)
+  const match = /"code"\s*:\s*(-?\d+)/u.exec(text) ?? /\(code\s+(-?\d+)\)/u.exec(text)
   return match?.[1] === undefined ? undefined : Number(match[1])
 }
 

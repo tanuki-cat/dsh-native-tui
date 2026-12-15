@@ -304,6 +304,7 @@ describe('workspacePath', () => {
     expect(workspacePath('/Users/me', '/Users/me')).toBe('~')
     expect(workspacePath('/Users/me-other/repo', '/Users/me')).toBe('/Users/me-other/repo')
     expect(workspacePath('/tmp/repo', '/Users/me')).toBe('/tmp/repo')
+    expect(workspacePath('C:\\Users\\me\\repo', 'C:\\Users\\me')).toBe('~\\repo')
   })
 })
 

@@ -813,6 +813,69 @@ describe('codebuddy chat transport', () => {
     }
   })
 
+  it('does not let invalid trailing frames extend the post-finish grace', async () => {
+    const encoder = new TextEncoder()
+    let interval: ReturnType<typeof setInterval> | undefined
+    let signal: AbortSignal | undefined
+    vi.stubGlobal('fetch', async (_url: string, init: { signal?: AbortSignal }) => {
+      signal = init.signal
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: ' + JSON.stringify({ choices: [{ delta: { content: 'done' }, finish_reason: 'stop' }] }) + '\n\n'))
+          interval = setInterval(() => {
+            try { controller.enqueue(encoder.encode('data: \n\n')) } catch { /* closed */ }
+          }, 5)
+        },
+        cancel() { if (interval !== undefined) clearInterval(interval) },
+      }), { status: 200 })
+    })
+    try {
+      const chunks = await Promise.race([
+        (async () => {
+          const out: StreamChunk[] = []
+          for await (const chunk of streamChat({
+            profile: cnProfile,
+            model: 'chat-a',
+            payload: { model: 'chat-a', messages: [], stream: true },
+            access: 'token',
+            idleTimeoutMs: 20,
+          })) out.push(chunk)
+          return out
+        })(),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('grace did not expire')), 500)),
+      ])
+      expect(chunks.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } })
+      expect(signal?.aborted).toBe(true)
+    }
+    finally {
+      if (interval !== undefined) clearInterval(interval)
+    }
+  })
+
+  it('times out a stalled error response body instead of hanging', async () => {
+    let aborted = false
+    vi.stubGlobal('fetch', async (_url: string, init: { signal?: AbortSignal }) => {
+      init.signal?.addEventListener('abort', () => { aborted = true })
+      return new Response(new ReadableStream({ start() { /* stalled body */ } }), { status: 500 })
+    })
+    const drain = (async () => {
+      for await (const _chunk of streamChat({
+        profile: cnProfile,
+        model: 'chat-a',
+        payload: { model: 'chat-a', messages: [], stream: true },
+        access: 'token',
+        idleTimeoutMs: 20,
+      })) { /* drain */ }
+    })()
+    const timer = setTimeout(() => { /* no-op: the race below names the failure */ }, 500)
+    try {
+      await expect(Promise.race([drain, new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('error body did not time out')), 500)
+      })])).rejects.toMatchObject({ code: 'TIMEOUT' })
+      expect(aborted).toBe(true)
+    } finally { clearTimeout(timer) }
+  })
+
   it('aborts a stream that stops producing frames and reports TIMEOUT', async () => {
     let aborted = false
     vi.stubGlobal('fetch', async (_url: string, init: { signal?: AbortSignal }) => {

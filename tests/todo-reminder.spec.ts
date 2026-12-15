@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
-import { installTodoReminderFallback, TODO_REMINDER_INTERVAL_STEPS } from '../src/runtime/todo-reminder.js'
+import { installTodoReminderFallback, MAX_REMINDER_CHARS, renderReminderText, TODO_REMINDER_INTERVAL_STEPS } from '../src/runtime/todo-reminder.js'
 
 type Handler = (...args: unknown[]) => unknown
 interface ReminderMessage {
@@ -138,5 +138,17 @@ describe('PTC Todo reminder fallback', () => {
     controller.abort()
     expect((await h.preStep(undefined, controller.signal)).messages).toEqual([])
     expect((await h.preStep()).messages).toHaveLength(1)
+  })
+
+  it('bounds a huge todo list with the Host reminder truncation and keeps its anchor', () => {
+    const todos = Array.from({ length: 4000 }, (_, index) => ({
+      content: 'verbose todo item ' + String(index) + ' ' + 'x'.repeat(30),
+      status: (index < 3000 ? 'completed' : index === 3000 ? 'in_progress' : 'pending') as 'completed' | 'in_progress' | 'pending',
+    }))
+    const text = renderReminderText(todos)
+    expect(text.length).toBeLessThanOrEqual(MAX_REMINDER_CHARS)
+    expect(text).toContain('3001. [in_progress]')
+    expect(text).toContain('todo items outside this excerpt omitted')
+    expect(text.endsWith('</system-reminder>')).toBe(true)
   })
 })

@@ -66,6 +66,14 @@ export function collectToolCalls(
   const byCall = new Map<string, ToolCallView>()
   const settled = new Set<string>()
   const order: string[] = []
+  const dropOldest = (): void => {
+    while (order.length > maxCalls) {
+      const evicted = order.shift()
+      if (evicted === undefined) return
+      byCall.delete(evicted)
+      settled.delete(evicted)
+    }
+  }
   for (const event of events) {
     const ptc = event.type === 'tool/ptc-dispatch-start' || event.type === 'tool/ptc-dispatch'
     const start = event.type === 'tool/call' || event.type === 'tool/ptc-dispatch-start'
@@ -82,6 +90,7 @@ export function collectToolCalls(
       call = { callId, name: typeof data.name === 'string' ? data.name : 'tool', args: argumentsText(data.arguments) }
       order.push(callId)
       byCall.set(callId, call)
+      dropOldest()
     }
     if (start) continue
     const diffs = asDiffs(data.meta)
@@ -94,5 +103,5 @@ export function collectToolCalls(
     })
     settled.add(callId)
   }
-  return order.slice(-maxCalls).map(callId => byCall.get(callId)!)
+  return order.map(callId => byCall.get(callId)!)
 }

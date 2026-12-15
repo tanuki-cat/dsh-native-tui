@@ -45,6 +45,54 @@ const CATALOGUE_FAILURE_BACKOFF_MS = 30_000
 /** Host retry defaults, read once so the policy below can extend their code set. */
 const HOST_RETRY_DEFAULTS = resolveRetryPolicy(undefined, 'codebuddy retryPolicy')
 
+interface CatalogueRefreshRun {
+  readonly controller: AbortController
+  readonly waiters: Set<AbortSignal>
+  unpinned: number
+  promise: Promise<void>
+}
+
+/**
+ * Wait for a shared catalogue attempt, or stop waiting when this caller aborts.
+ * The request is aborted only after every waiter has gone away, so one
+ * caller's cancellation cannot deny the refreshed catalogue to the others.
+ * @param run - the shared catalogue refresh.
+ * @param signal - this caller's cancellation.
+ */
+async function waitForCatalogueAttempt(run: CatalogueRefreshRun, signal: AbortSignal | undefined): Promise<void> {
+  if (signal === undefined) {
+    run.unpinned += 1
+    try { await run.promise } finally { run.unpinned -= 1 }
+    return
+  }
+  if (signal.aborted) return
+  await new Promise<void>(resolve => {
+    let settled = false
+    const done = (): void => {
+      if (settled) return
+      settled = true
+      run.waiters.delete(signal)
+      resolve()
+    }
+    const onAbort = (): void => {
+      if (settled) {
+        // Keep the caller-signal link after completion: a late cancellation
+        // still aborts the request signal the caller observed (and is a no-op
+        // for the already finished shared refresh).
+        if (!run.controller.signal.aborted) run.controller.abort(new Error('catalogue refresh cancelled'))
+        return
+      }
+      done()
+      if (run.waiters.size === 0 && run.unpinned === 0 && !run.controller.signal.aborted) {
+        run.controller.abort(new Error('catalogue refresh cancelled'))
+      }
+    }
+    run.waiters.add(signal)
+    signal.addEventListener('abort', onAbort, { once: true })
+    run.promise.then(done, done)
+  })
+}
+
 /**
  * Retry policy for both CodeBuddy routes: the host defaults plus
  * `INCOMPLETE_STREAM`, raised when the gateway closed a stream without a finish
@@ -70,7 +118,7 @@ interface ProfileState {
   retryAfter?: number
   /** Access token the failed attempt used, so a changed credential bypasses the wait. */
   lastFailedAccess?: string
-  refreshing?: Promise<void>
+  refreshing?: CatalogueRefreshRun
 }
 
 /** One route's advertised state, for the /codebuddy status surface. */
@@ -393,7 +441,8 @@ export class CodeBuddyAdapter extends LlmAdapter {
       ...(signal === undefined ? {} : { signal }),
       // One controlled replay: the first 401 rotates the grant and retries,
       // reusing a token a concurrent request already rotated when possible.
-      reauthorize: (rejected: string) => accessToken(store, profile, signal, true, rejected),
+      reauthorize: (rejected: string, recoverySignal?: AbortSignal) =>
+        accessToken(store, profile, recoverySignal ?? signal, true, rejected),
     })
   }
 
@@ -417,6 +466,7 @@ export class CodeBuddyAdapter extends LlmAdapter {
   ): Promise<void> {
     const store = this.config.store()
     if (store === undefined) return
+    if (signal?.aborted === true) return
     if (!force) {
       if (state.lastRefresh !== undefined && Date.now() - state.lastRefresh < CATALOGUE_TTL_MS) return
       if (state.retryAfter !== undefined && Date.now() < state.retryAfter) {
@@ -435,14 +485,14 @@ export class CodeBuddyAdapter extends LlmAdapter {
       state.retryAfter = undefined
     }
     if (state.refreshing !== undefined) {
-      await state.refreshing
+      await waitForCatalogueAttempt(state.refreshing, signal)
       return
     }
-    // The caller's cancellation and this module's timeout are one signal, so a
-    // host that stops waiting also stops the request and a hung endpoint still
-    // ends at the ceiling.
+    // The shared attempt is cancelled only when every waiter is gone. The
+    // module's timeout remains its own absolute ceiling.
+    const controller = new AbortController()
     const timeout = AbortSignal.timeout(CATALOGUE_TIMEOUT_MS)
-    const requestSignal = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
+    const requestSignal = AbortSignal.any([controller.signal, timeout])
     const attempt = (async () => {
       let access: string | undefined
       let priorAccess: string | undefined
@@ -451,12 +501,11 @@ export class CodeBuddyAdapter extends LlmAdapter {
         access = await accessToken(store, profile, requestSignal)
         const result = await discoverModels(profile, access, requestSignal)
         if (result.error !== undefined) {
-          // A caller cancel is not an outage: it says nothing about the route,
-          // so it must not put the catalogue behind a cooldown.
-          if (signal?.aborted === true) return
+          if (controller.signal.aborted) return
           this.recordCatalogueFailure(profile, state, this.describeCatalogueFailure(result.error, requestSignal), access)
           return
         }
+        if (controller.signal.aborted) return
         state.models = result.models
         state.lastRefresh = Date.now()
         state.lastError = undefined
@@ -464,7 +513,7 @@ export class CodeBuddyAdapter extends LlmAdapter {
         state.lastFailedAccess = undefined
       }
       catch (error) {
-        if (signal?.aborted === true) return
+        if (controller.signal.aborted) return
         // A missing sign-in costs no request and is repaired by logging in, so
         // it is reported without a cooldown that would outlast the sign-in.
         if (error instanceof LlmError && error.code === 'MISSING_CREDENTIAL') {
@@ -476,13 +525,12 @@ export class CodeBuddyAdapter extends LlmAdapter {
         this.recordCatalogueFailure(profile, state, this.describeCatalogueFailure(message, requestSignal), access ?? priorAccess)
       }
     })()
-    state.refreshing = attempt
-    try {
-      await attempt
-    }
-    finally {
-      state.refreshing = undefined
-    }
+    const run: CatalogueRefreshRun = { controller, waiters: new Set(), unpinned: 0, promise: attempt }
+    state.refreshing = run
+    void attempt.finally(() => {
+      if (state.refreshing === run) state.refreshing = undefined
+    }).catch(() => {})
+    await waitForCatalogueAttempt(run, signal)
   }
 
   /** Name the module's own ceiling instead of the abort it produces. */
@@ -563,7 +611,8 @@ export class CodeBuddyAdapter extends LlmAdapter {
     for (const profile of selected) {
       const state = this.stateOf(profile)
       await this.refreshCatalogue(profile, state, true, signal)
-      outcomes.push({ id: profile.id, ...(state.lastError === undefined ? {} : { error: state.lastError }) })
+      if (signal?.aborted === true) outcomes.push({ id: profile.id, error: 'cancelled' })
+      else outcomes.push({ id: profile.id, ...(state.lastError === undefined ? {} : { error: state.lastError }) })
     }
     return outcomes
   }

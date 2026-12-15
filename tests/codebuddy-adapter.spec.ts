@@ -412,6 +412,28 @@ describe('codebuddy adapter', () => {
     expect(seen?.aborted).toBe(true)
   })
 
+  it('keeps a shared catalogue refresh alive when only the first caller aborts', async () => {
+    let started: (() => void) | undefined
+    let release: ((response: Response) => void) | undefined
+    const startedPromise = new Promise<void>(resolve => { started = resolve })
+    const pending = new Promise<Response>(resolve => { release = resolve })
+    let fetches = 0
+    vi.stubGlobal('fetch', async () => { fetches += 1; started?.(); return pending })
+    const adapter = new CodeBuddyAdapter({ store: () => storeOf(freshRecord) })
+    const first = new AbortController()
+    const second = new AbortController()
+    const p1 = adapter.resolveModel('codebuddy', 'chat-a', first.signal)
+    await startedPromise
+    const p2 = adapter.resolveModel('codebuddy', 'chat-a', second.signal)
+    await new Promise(resolve => setImmediate(resolve))
+    first.abort()
+    release?.(new Response(catalogue))
+    await p1
+    await expect(p2).resolves.toMatchObject({ context: { contextWindow: 5000 } })
+    expect(fetches).toBe(1)
+    expect(second.signal.aborted).toBe(false)
+  })
+
   it('backs off after a failed catalogue refresh', async () => {
     const base = Date.now()
     const now = vi.spyOn(Date, 'now').mockReturnValue(base)

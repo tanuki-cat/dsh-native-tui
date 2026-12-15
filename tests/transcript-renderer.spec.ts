@@ -770,4 +770,17 @@ describe('per-card expansion over the global Ctrl+O switch', () => {
     const refreshed = renderer.container.render(120).join('\n')
     expect(details(refreshed)).toEqual({ hide: 1, show: 1 })
   })
+
+  it('keeps the hidden-history notice after the retained entries are sliced', () => {
+    const renderer = new TranscriptRenderer(options)
+    const entries = Array.from({ length: 160 }, (_, index) => durable(
+      'user/message', { content: [{ type: 'text', text: 'message ' + String(index) }], source: { kind: 'user' } }, index + 1))
+    renderer.set(entries, [])
+    expect(renderer.container.render(80).join('\n')).toContain('earlier transcript entries hidden')
+    const retained = entries.slice(renderer.retainedFrom)
+    renderer.set(retained, [])
+    expect(renderer.container.render(80).join('\n')).toContain('earlier transcript entries hidden')
+    renderer.set(retained.concat([durable('user/message', { content: [{ type: 'text', text: 'new' }], source: { kind: 'user' } }, 999)]), [])
+    expect(renderer.container.render(80).join('\n')).toContain('earlier transcript entries hidden')
+  })
 })

@@ -73,6 +73,12 @@ export function waitingText(since: number, retry: WaitRetry | undefined, now: nu
 }
 
 /** The current live turn and its last receipt; reset on session switch, never persisted as history. */
+export interface TurnStatusSnapshot {
+  readonly since: number | undefined
+  readonly retry: WaitRetry | undefined
+  readonly receipt: string
+}
+
 export class TurnStatus {
   private since: number | undefined
   private retry: WaitRetry | undefined
@@ -101,4 +107,14 @@ export class TurnStatus {
   clear(): void { this.since = undefined; this.retry = undefined; this.receipt = '' }
 
   text(now = Date.now()): string { return this.since === undefined ? this.receipt : waitingText(this.since, this.retry, now) }
+
+  /** Capture the live turn and receipt so a failed handover can restore the chrome. */
+  snapshot(): TurnStatusSnapshot { return { since: this.since, retry: this.retry, receipt: this.receipt } }
+
+  /** Restore a snapshot taken before a failed handover cleared the status. */
+  restore(snapshot: TurnStatusSnapshot): void {
+    this.since = snapshot.since
+    this.retry = snapshot.retry
+    this.receipt = snapshot.receipt
+  }
 }

@@ -156,4 +156,15 @@ describe('TranscriptFrames', () => {
     vi.advanceTimersByTime(5000)
     expect(h.renderFrame.mock.calls.length).toBe(initial + 1)
   })
+
+  it('restores the captured wait status after a failed session-switch detach', () => {
+    vi.useFakeTimers()
+    const h = harness()
+    h.frames.beginWait()
+    const snapshot = h.frames.captureTurnStatus()
+    h.frames.clear()
+    h.frames.restoreTurnStatus(snapshot)
+    vi.advanceTimersByTime(50)
+    expect(h.setText).toHaveBeenCalledWith(expect.stringContaining('Working ('))
+  })
 })

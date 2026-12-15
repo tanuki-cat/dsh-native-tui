@@ -78,7 +78,7 @@ export const LOCAL_COMMANDS: readonly CommandSuggestion[] = [
     { name: 'reset', description: 'clear a saved application decision so it asks again', hint: '<index>' },
   ] },
   { name: 'preset', description: 'select the preset for the current or next session', input: { hint: 'id' } },
-  { name: 'workspaces', description: 'list/create/use/pin/archive workspaces', subcommands: [
+  { name: 'workspaces', description: 'list/create/use/pin/archive workspaces', keepExactSubmit: true, subcommands: [
     { name: 'new', description: 'create a workspace session', hint: '<path>' },
     { name: 'use', description: 'switch to a workspace', hint: '<id|path>' },
     { name: 'pin', description: 'pin a workspace', hint: '<id>' },
@@ -87,7 +87,7 @@ export const LOCAL_COMMANDS: readonly CommandSuggestion[] = [
     { name: 'unarchive', description: 'unarchive a workspace', hint: '<id>' },
     { name: 'archive-all', description: 'archive every unarchived session in a workspace', hint: '[<workspace-id>]' },
   ] },
-  { name: 'schedule', description: 'manage Host-wide tasks and delivery targets', subcommands: [
+  { name: 'schedule', description: 'manage Host-wide tasks and delivery targets', keepExactSubmit: true, subcommands: [
     { name: 'list', description: 'page all Host tasks', hint: '[offset] [all|active|inactive]' },
     { name: 'add', description: 'send a delayed task to this Session', hint: '<seconds> <title>' },
     { name: 'create', description: 'create a task with explicit timing and target', hint: '[JSON]' },
@@ -101,7 +101,7 @@ export const LOCAL_COMMANDS: readonly CommandSuggestion[] = [
   ] },
   { name: 'jobs', description: 'list or kill background jobs' },
   { name: 'agents', description: 'list direct subagents' },
-  { name: 'plugins', description: 'list, browse market, inspect/install/remove, or toggle plugin entries', input: { hint: '[list|market|inspect|install|remove|versions|update|enable|disable]' }, subcommands: [
+  { name: 'plugins', description: 'list, browse market, inspect/install/remove, or toggle plugin entries', input: { hint: '[list|market|inspect|install|remove|versions|update|enable|disable]' }, keepExactSubmit: true, subcommands: [
     { name: 'list', description: 'list installed plugin entries' },
     { name: 'market', description: 'browse the official market', hint: '[query]' },
     { name: 'inspect', description: 'inspect a bundle', hint: '<spec>' },
@@ -112,14 +112,14 @@ export const LOCAL_COMMANDS: readonly CommandSuggestion[] = [
     { name: 'enable', description: 'enable one entry', hint: '<entryId>' },
     { name: 'disable', description: 'disable one entry', hint: '<entryId>' },
   ] },
-  { name: 'settings', description: 'guided terminal settings, inline Host editor, or scripted writes', input: { hint: '[tui|host|edit [ns]|items <ns> <field>|set <ns> <json>]' }, subcommands: [
+  { name: 'settings', description: 'guided terminal settings, inline Host editor, or scripted writes', input: { hint: '[tui|host|edit [ns]|items <ns> <field>|set <ns> <json>]' }, keepExactSubmit: true, subcommands: [
     { name: 'tui', description: 'open the guided terminal settings page' },
     { name: 'host', description: 'open the inline Host namespace editor' },
     { name: 'edit', description: 'open the inline editor for one namespace', hint: '[ns]' },
     { name: 'items', description: 'open a namespace to manage array items', hint: '<ns> <field>' },
     { name: 'set', description: 'merge JSON into a namespace', hint: '<ns> <json>' },
   ] },
-  { name: 'mcp', description: 'configure MCP servers', input: { hint: '[add|list|reload|probe|remove|auth|signout]' }, subcommands: [
+  { name: 'mcp', description: 'configure MCP servers', input: { hint: '[add|list|reload|probe|remove|auth|signout]' }, keepExactSubmit: true, subcommands: [
     { name: 'add', description: 'add a stdio or HTTP MCP server' },
     { name: 'list', description: 'list configured MCP servers' },
     { name: 'reload', description: 'restart one or all MCP servers', hint: '[name]' },
@@ -129,7 +129,7 @@ export const LOCAL_COMMANDS: readonly CommandSuggestion[] = [
     { name: 'signout', description: 'remove a saved OAuth grant', hint: '<name>' },
   ] },
   { name: 'login', description: '引导选择登录平台（CodeBuddy / Codex / DeepSeek 官方）' },
-  { name: 'codebuddy', description: 'CodeBuddy / WorkBuddy sign-in, models and credits', input: { hint: '[status|login|logout|models [refresh]|quota|checkin|prompt [show|reset]|doctor]' }, subcommands: [
+  { name: 'codebuddy', description: 'CodeBuddy / WorkBuddy sign-in, models and credits', input: { hint: '[status|login|logout|models [refresh]|quota|checkin|prompt [show|reset]|doctor]' }, keepExactSubmit: true, subcommands: [
     { name: 'status', description: 'sign-in state, token rotation, catalogue' },
     { name: 'login', description: 'open the browser sign-in', hint: '[cn|en|all]' },
     { name: 'logout', description: 'remove the stored credential', hint: '[cn|en|all]' },
@@ -146,7 +146,7 @@ export const LOCAL_COMMANDS: readonly CommandSuggestion[] = [
     { name: 'logout', description: 'remove the shared credential after confirmation' },
     { name: 'models', description: 'list openai-codex models, or refresh them from the account catalogue', hint: '[refresh]' },
   ] },
-  { name: 'provider', description: 'guided third-party model provider setup', input: { hint: '[add|list|edit|models|input|remove <route>]' }, subcommands: [
+  { name: 'provider', description: 'guided third-party model provider setup', input: { hint: '[add|list|edit|models|input|remove <route>]' }, keepExactSubmit: true, subcommands: [
     { name: 'add', description: 'guide a new provider route' },
     { name: 'list', description: 'list configured providers' },
     { name: 'edit', description: 'open a provider, fetch its models, or edit input types', hint: '[route]' },

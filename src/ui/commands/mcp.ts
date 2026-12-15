@@ -148,6 +148,7 @@ export async function mcpCommand(ctx: CommandContext, args: string): Promise<voi
     }
     ctx.notice('info', 'Restarting MCP ' + (targets.length === 1 ? targets[0] : targets.length + ' servers') + '…')
     for (const target of targets) {
+      if (ctx.signal.aborted) return
       if (mcpAuthorizationInProgress(manager.list().find(view => view.name === target)?.authorization?.phase)) {
         ctx.notice('warning', 'MCP server ' + target + ' is authorizing. Restart skipped.')
         continue
@@ -156,9 +157,11 @@ export async function mcpCommand(ctx: CommandContext, args: string): Promise<voi
         await manager.restart(target)
       }
       catch (error) {
+        if (ctx.signal.aborted) return
         ctx.notice('error', 'Could not restart MCP server ' + target + ': ' + errorMessage(error))
         continue
       }
+      if (ctx.signal.aborted) return
       const status = manager.list().find(view => view.name === target)?.status
       ctx.notice(status?.state === 'connected' ? 'info' : 'warning',
         'MCP server ' + target + ' restarted: ' + stateDescription(status))

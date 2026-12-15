@@ -100,6 +100,8 @@ describe('fullscreen dock budget', () => {
     expect(dock.handleMouse({ type: 'wheel', button: 'none', x: 1, y: 1, screenX: 1, screenY: 1,
       width: 100, height: 10, shift: false, alt: false, ctrl: false, wheelDelta: -3 })?.handled).toBe(true)
     expect(dock.scrollOffset).toBeLessThan(30)
+    dock.reset()
+    expect(dock.scrollOffset).toBe(0)
   })
 })
 

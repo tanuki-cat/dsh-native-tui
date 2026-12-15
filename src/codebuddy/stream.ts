@@ -39,7 +39,7 @@ export interface ChatStreamOptions {
    * the supplied one. Called at most once per request; the rejected token is
    * passed so the rotation can reuse one a concurrent request already minted.
    */
-  readonly reauthorize?: (rejectedAccess: string) => Promise<string>
+  readonly reauthorize?: (rejectedAccess: string, signal?: AbortSignal) => Promise<string>
   /** Idle budget override; defaults to {@link DEFAULT_STREAM_IDLE_TIMEOUT_MS}. */
   readonly idleTimeoutMs?: number
 }
@@ -303,7 +303,7 @@ export async function* streamChat(options: ChatStreamOptions): AsyncGenerator<St
       catch {
         // Best effort; the retry below is what matters.
       }
-      access = await options.reauthorize(access)
+      access = await guard.wait(options.reauthorize(access, requestSignal))
       response = await guard.wait(postChat(profile, access, options.payload, requestSignal))
     }
   }
@@ -313,7 +313,9 @@ export async function* streamChat(options: ChatStreamOptions): AsyncGenerator<St
   }
 
   if (!response.ok) {
-    const text = await readBoundedResponseText(response, MAX_ERROR_BODY_BYTES)
+    // The guard's timer was cleared when the response headers arrived; keep
+    // a stalled error body under the same idle budget.
+    const text = await guard.wait(readBoundedResponseText(response, MAX_ERROR_BODY_BYTES))
     throw upstreamError(profile.id, response.status, text)
   }
   if (response.body === null) throw new LlmError(profile.id + ' returned no response body', 'MALFORMED_RESPONSE')
@@ -323,10 +325,18 @@ export async function* streamChat(options: ChatStreamOptions): AsyncGenerator<St
     // frame. Once `finish_reason` lands, heartbeats must not prolong the wait.
     let finished = false
     const frames = decodeSse(response.body, { onChunk: () => { if (!finished) guard.touch() } })
-    yield* toStreamChunks(framesWithIdleDeadline(frames, guard, () => finished), options.model, signal, {
-      onFinish: () => { finished = true; guard.close() },
-      postFinishGraceMs: Math.min(idleTimeoutMs, POST_FINISH_GRACE_MS),
-    })
+    try {
+      yield* toStreamChunks(framesWithIdleDeadline(frames, guard, () => finished), options.model, signal, {
+        onFinish: () => { finished = true; guard.close() },
+        postFinishGraceMs: Math.min(idleTimeoutMs, POST_FINISH_GRACE_MS),
+      })
+    }
+    finally {
+      // The post-finish grace timer does not go through the idle guard. Abort
+      // the request signal so a body reader still waiting in iterator.next()
+      // is released instead of pinning the socket after the stream returns.
+      if (!idle.signal.aborted) idle.abort()
+    }
   }
   catch (error) {
     if (error instanceof LlmError) throw error
@@ -447,13 +457,21 @@ export async function* toStreamChunks(
   let sawTerminal = false
   let finishReason: FinishReason | undefined
   let usage: TokenUsage | undefined
+  let finishDeadline: number | undefined
 
   const iterator = frames[Symbol.asyncIterator]()
   try {
     for (;;) {
-      const step = finishReason !== undefined && options?.postFinishGraceMs !== undefined
-        ? await nextWithinGrace(iterator, options.postFinishGraceMs)
-        : await iterator.next()
+      let step: IteratorResult<SseFrame> | undefined
+      if (finishReason !== undefined && options?.postFinishGraceMs !== undefined) {
+        // One absolute deadline for the whole grace window: every empty or
+        // malformed trailing frame used to start a fresh 2s timer and could
+        // keep the request alive forever.
+        const remaining = (finishDeadline ?? 0) - performance.now()
+        if (remaining <= 0) break
+        step = await nextWithinGrace(iterator, remaining)
+      }
+      else step = await iterator.next()
       if (step === undefined || step.done === true) break
       const frame = step.value
       if (signal?.aborted === true) throw new LlmError(model + ' request aborted by caller', 'ABORTED')
@@ -542,6 +560,9 @@ export async function* toStreamChunks(
         // captured without hanging if the gateway only sends heartbeats.
         if (finishReason === undefined) {
           finishReason = mapFinishReason(reason, model)
+          if (options?.postFinishGraceMs !== undefined) {
+            finishDeadline = performance.now() + options.postFinishGraceMs
+          }
           options?.onFinish?.()
         }
       }

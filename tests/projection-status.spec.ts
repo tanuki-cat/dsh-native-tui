@@ -61,6 +61,37 @@ it('reads fresh todo data and hides stopped or failed todo projections without c
   expect(readHealthyProjectionValue(undefined, session, 'todos')).toBeUndefined()
 })
 
+describe('ContextModelBudgets refresh deadline', () => {
+  it('clears its in-flight ticket after timeout and allows a retry', async () => {
+    vi.useFakeTimers()
+    try {
+      const budgets = new ContextModelBudgets()
+      let calls = 0
+      const llm = {
+        resolveModelInfo: (_provider: string, _model: string, signal?: AbortSignal) => {
+          calls += 1
+          if (calls === 1) {
+            return new Promise<never>((_resolve, reject) => {
+              signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+            })
+          }
+          return Promise.resolve({ context: { contextWindow: 12_345 }, defaultMaxTokens: 100 })
+        },
+      }
+      const route = { provider: 'p', model: 'm' }
+      const first = budgets.refresh(llm, route, true)
+      await vi.advanceTimersByTimeAsync(15_000)
+      await first
+      expect(calls).toBe(1)
+      await budgets.refresh(llm, route, true)
+      expect(calls).toBe(2)
+      expect(budgets.get(route)).toEqual({ window: 12_345, reserved: 100 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('projection-driven status updates', () => {
   it('paints once for a relevant event batch and releases its subscriber on disposal', () => {
     const listeners = new Set<(session: { id: string }, changes: { key: string; val: unknown }[], seq: number) => void>()

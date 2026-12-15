@@ -161,11 +161,10 @@ export function readGitBranch(cwd: string): string | undefined {
  */
 function readBranch(cwd: string, known: string | null | undefined): Pick<BranchReading, 'branch' | 'gitDir'> {
   try {
-    const gitDir = known === null
-      ? undefined
-      : known !== undefined && statSync(known, { throwIfNoEntry: false })?.isDirectory() === true
-        ? known
-        : findGitDir(cwd)
+    const gitDir = known !== null && known !== undefined
+      && statSync(known, { throwIfNoEntry: false })?.isDirectory() === true
+      ? known
+      : findGitDir(cwd)
     return { branch: gitDir === undefined ? undefined : readHead(gitDir), gitDir: gitDir ?? null }
   } catch {
     // An unreadable `.git` (permissions, a worktree whose target moved) leaves

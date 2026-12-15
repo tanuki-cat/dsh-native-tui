@@ -92,4 +92,21 @@ describe('writeSettingsOps', () => {
       .rejects.toMatchObject({ code: 'SETTINGS_CONFLICT' })
     expect(writes).toBe(1)
   })
+
+  it('does not replay a container-wide edit from a stale snapshot after a conflict', async () => {
+    let writes = 0
+    const settings: SettingsService = {
+      describe: () => [{ ...descriptor('demo', 9), value: { models: ['old'], nested: { a: 1 } } }],
+      update: async () => undefined,
+      mutate: async () => {
+        writes += 1
+        throw Object.assign(new Error('conflict'), { code: 'SETTINGS_CONFLICT' })
+      },
+    }
+    await expect(writeSettingsOps(settings, 'demo', [{ op: 'set', path: ['models'], value: ['new'] }], 8))
+      .rejects.toMatchObject({ code: 'SETTINGS_CONFLICT' })
+    await expect(writeSettingsOps(settings, 'demo', [{ op: 'unset', path: ['nested'] }], 8))
+      .rejects.toMatchObject({ code: 'SETTINGS_CONFLICT' })
+    expect(writes).toBe(2)
+  })
 })

@@ -224,7 +224,9 @@ export function renderStatusRows(
 /** Replace the home directory only at a path boundary. */
 export function workspacePath(cwd: string, home = homedir()): string {
   if (cwd === home) return '~'
-  return cwd.startsWith(home + '/') ? '~' + cwd.slice(home.length) : cwd
+  if (!cwd.startsWith(home)) return cwd
+  const boundary = cwd[home.length]
+  return boundary === '/' || boundary === '\\' ? '~' + cwd.slice(home.length) : cwd
 }
 
 /** Longest workspace label woven into the terminal window title. */

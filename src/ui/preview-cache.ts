@@ -8,6 +8,7 @@
  */
 
 import type { Palette } from './theme.js'
+import { createHash } from 'node:crypto'
 
 let nextPaletteTag = 0
 const paletteTags = new WeakMap<Palette, number>()
@@ -50,4 +51,19 @@ export class PreviewCache<V> {
   clear(): void { this.entries.clear() }
 
   get size(): number { return this.entries.size }
+}
+
+/**
+ * Key a cache entry by a digest of its inputs instead of retaining the inputs
+ * themselves (a multi-megabyte tool result was previously the Map key).
+ * @param parts - values that must match for a cache hit.
+ * @returns a stable digest string.
+ */
+export function cacheKey(...parts: readonly (string | number | boolean | undefined)[]): string {
+  const hash = createHash('sha256')
+  for (const part of parts) {
+    hash.update(String(part))
+    hash.update('\0')
+  }
+  return hash.digest('hex')
 }

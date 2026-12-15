@@ -105,3 +105,68 @@ describe('short settings terminals', () => {
     await opened
   })
 })
+
+describe('settings guidance', () => {
+  it('renders a search placeholder and re-reads dynamic guide, hint, and description', async () => {
+    const palette = createPalette('plain'), controller = new AbortController()
+    onTestFinished(() => { controller.abort() })
+    let panel: Component, phase = 0
+    const opened = showSettingsPanel({
+      terminal: { rows: 30, columns: 80 },
+      requestRender() {},
+      showOverlay(value: Component) { panel = value; return { hide() {}, focus() {} } },
+    } as never, palette, () => ({
+      title: () => 'Settings ' + String(phase),
+      guide: () => 'guide ' + String(phase),
+      hint: () => 'hint ' + String(phase),
+      items: [{
+        id: 'mode', label: 'Mode', value: 'one', values: ['one', 'two'],
+        description: () => 'description ' + String(phase),
+      }],
+      onChange: () => { phase = 1; return 'two' },
+    }), controller.signal)
+    const initial = stripTerminalSequences(panel!.render(60).join('\n'))
+    expect(initial).toContain('search: type to filter settings')
+    expect(initial).toContain('guide 0')
+    expect(initial).toContain('hint 0')
+    expect(initial).toContain('description 0')
+    panel!.handleInput?.('\r')
+    const changed = stripTerminalSequences(panel!.render(60).join('\n'))
+    expect(changed).toContain('guide 1')
+    expect(changed).toContain('hint 1')
+    expect(changed).toContain('description 1')
+    controller.abort()
+    await opened
+  })
+
+  it('uses a tall overlay budget instead of a fixed item cap', async () => {
+    const palette = createPalette('plain'), controller = new AbortController()
+    onTestFinished(() => { controller.abort() })
+    let panel: Component
+    const items = Array.from({ length: 15 }, (_, index) => ({
+      id: 'setting-' + index,
+      label: 'Setting ' + index,
+      description: 'Short description for setting ' + index,
+      value: 'v' + index,
+      values: ['v' + index, 'w' + index],
+    }))
+    const opened = showSettingsPanel({
+      terminal: { rows: 48, columns: 120 },
+      requestRender() {},
+      showOverlay(value: Component) { panel = value; return { hide() {}, focus() {} } },
+    } as never, palette, () => ({
+      title: () => 'Settings',
+      guide: () => 'Choose a setting to edit. Changes are staged until you choose Save and apply.',
+      hint: '* marks a staged edit · Host settings edits all plugin namespaces',
+      items,
+      onChange: (_id, value) => value,
+    }), controller.signal)
+    const lines = panel!.render(120)
+    const text = stripTerminalSequences(lines.join('\n'))
+    expect(text).toContain('Setting 14')
+    expect(text).not.toContain('(1/15)')
+    expect(lines.length).toBeLessThanOrEqual(overlayRowLimit(48, 90))
+    controller.abort()
+    await opened
+  })
+})

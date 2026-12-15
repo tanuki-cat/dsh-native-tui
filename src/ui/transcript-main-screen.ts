@@ -1,6 +1,7 @@
 import { TuiMainScreen, truncateToWidth } from '@earendil-works/pi-tui'
 
 const sgr = /\u001B\[[0-9;]*m/gu
+const sgrCount = (line: string): number => line.match(sgr)?.length ?? 0
 const marker = /^(?:\u001B\[[0-9;]*m)*• (?:\u001B\[[0-9;]*m)*/u
 const editedSummary = /^• Edited \d+ files? /u
 /** Transient state word a live card drops once its call settles. */
@@ -30,10 +31,12 @@ export class TranscriptMainScreen extends TuiMainScreen {
       const plainBefore = before.replace(sgr, '')
       const plainAfter = normalized.replace(sgr, '')
       if (previousMarker === undefined || nextMarker === undefined) {
-        // Scrollback cannot repaint a color-only change (for example source
-        // preview highlighting once a streaming card settles). Keep the older
-        // row so the diff stays local and native history is not cleared.
-        if (plainBefore === plainAfter) lines[index] = before.endsWith(reset) ? before.slice(0, -reset.length) : before
+        // Only defer the cosmetic pending→settled syntax-highlight addition.
+        // A semantic color/style replacement with the same visible text must
+        // still repaint rather than leaving a stale style in scrollback.
+        if (plainBefore === plainAfter && sgrCount(normalized) > sgrCount(before)) {
+          lines[index] = before.endsWith(reset) ? before.slice(0, -reset.length) : before
+        }
         continue
       }
       if (editedSummary.test(plainBefore) && editedSummary.test(plainAfter)

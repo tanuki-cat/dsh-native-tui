@@ -49,7 +49,7 @@ export interface LLM {
     readonly maxTokens?: number
     readonly inputModalities?: readonly ('text' | 'image')[]
   }[]>
-  resolveModelInfo(provider: string, model: string): Promise<{
+  resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<{
     readonly context?: { readonly contextWindow?: number }
     readonly defaultMaxTokens?: number
     /** What the routed adapter declares the model accepts; absent when it claims nothing. */
@@ -66,6 +66,8 @@ export interface SettingsService {
   describe(options?: { redactSecrets?: boolean }): readonly {
     ns: string
     value: Record<string, unknown>
+    /** Redacted composition base layer, with schema defaults resolved. */
+    base?: unknown
     /** The profile patch's own section, used to address array indexes without restating them. */
     user?: unknown
     schema: unknown

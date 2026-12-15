@@ -21,6 +21,14 @@ import type { CodeBuddyProfile } from './profiles.js'
 import { credentialExpiresAt } from './profiles.js'
 
 const MAX_AUTH_RESPONSE_BYTES = 1024 * 1024
+/** Per-request ceiling for auth and token-rotation calls. */
+const AUTH_REQUEST_TIMEOUT_MS = 30_000
+
+/** Bound one auth request while preserving the caller's cancellation. */
+function requestSignalWithTimeout(signal: AbortSignal | undefined): AbortSignal {
+  const timeout = AbortSignal.timeout(AUTH_REQUEST_TIMEOUT_MS)
+  return signal === undefined ? timeout : AbortSignal.any([signal, timeout])
+}
 
 /** Whether a URL uses HTTPS on a trusted OAuth host for the deployment. */
 export function isTrustedAuthUrl(profile: CodeBuddyProfile, value: string): boolean {
@@ -192,7 +200,7 @@ async function requestLoginUrl(
     headers: profile.headers(undefined, { 'X-Domain': profile.domain, ...NO_AUTH_HEADERS }),
     body: '{}',
     redirect: 'error',
-    ...(signal === undefined ? {} : { signal }),
+    signal: requestSignalWithTimeout(signal),
   })
   const body = await readGatewayResponse<StatePayload>(profile, response)
   const state = body.data?.state
@@ -228,7 +236,7 @@ async function pollToken(
       'X-No-Department-Info': 'true',
     }),
     redirect: 'error',
-    ...(signal === undefined ? {} : { signal }),
+    signal: requestSignalWithTimeout(signal),
   })
   const text = await readBoundedResponseText(response, MAX_AUTH_RESPONSE_BYTES)
   const body = parseGatewayBody(text)
@@ -349,7 +357,7 @@ export async function refreshGrant(
     }),
     body: '{}',
     redirect: 'error',
-    ...(signal === undefined ? {} : { signal }),
+    signal: requestSignalWithTimeout(signal),
   })
   const body = await readGatewayResponse<TokenPayload>(profile, response)
   if (body.code !== 0 || body.data === undefined) {

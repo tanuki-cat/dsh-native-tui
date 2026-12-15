@@ -67,6 +67,10 @@ export async function readContainedDeliverable(
   if (absolute !== base && outsideWorkspace(workspace, parent)) throw new Error('outside the session workspace')
   const real = join(parent, basename(absolute))
   const data = await readBoundedFileNoFollow(real, maxBytes, label, limitName)
+  // The inode check in readBoundedFileNoFollow covers the file itself; this
+  // catches a parent-directory swap that happened before that check began.
+  const after = await realpath(dirname(absolute)).catch(() => undefined)
+  if (after !== parent) throw new Error('parent directory changed while reading')
   return { absolute, real, data }
 }
 
