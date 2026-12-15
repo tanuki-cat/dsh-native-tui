@@ -74,7 +74,7 @@ export function renderWriteCard(block: ToolBlock, palette: Palette, expanded = f
     if (total > 0) {
       const truncated = source.length > PREVIEW_CHARS
       const preview = source.slice(0, safeCut(source, PREVIEW_CHARS))
-      body.addChild(new SourcePreview(preview, languageForPath(path), palette))
+      body.addChild(new SourcePreview(preview, block.pending ? undefined : languageForPath(path), palette))
       if (truncated || (expanded && total > 2000)) body.addChild(new Text(palette.dim('… [content omitted by preview limit]'), 0, 0))
       if (!expanded && total > PREVIEW_LINES) {
         body.addChild(new Text(palette.dim(`… (${String(total - PREVIEW_LINES)} more lines, ${String(total)} total)`), 0, 0))

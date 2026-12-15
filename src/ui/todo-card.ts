@@ -24,24 +24,6 @@ export interface TodoEntry {
 
 const TODO_STATUSES: ReadonlySet<string> = new Set<TodoStatus>(['pending', 'in_progress', 'completed'])
 
-/** Checklist rows a collapsed card shows before folding the rest into one row. */
-const COLLAPSED_STEPS = 10
-
-/** Checklist rows an expanded card may paint, so a hostile list cannot stall a frame. */
-const EXPANDED_STEPS = 200
-
-/** Characters one task row keeps; the render width clips it further. */
-const STEP_CHARS = 1000
-
-/**
- * One fold row's count, pluralized for the card and the fixed strip.
- * @param count - steps the fold row stands for.
- * @returns the fold label without its leading ellipsis.
- */
-export function moreSteps(count: number): string {
-  return String(count) + ' more step' + (count === 1 ? '' : 's')
-}
-
 /**
  * Read one whole-list snapshot from parsed projection or argument data.
  *
@@ -83,9 +65,16 @@ export function todoEntries(raw: string): readonly TodoEntry[] | undefined {
   return todoItems((value as Record<string, unknown>).todos)
 }
 
-/** One checklist row: the marker keeps its semantic colour, the text follows the state. */
-function stepRow(entry: TodoEntry, palette: Palette): string {
-  const content = toolLabel(entry.content, STEP_CHARS)
+/**
+ * One checklist row: the marker keeps its semantic colour, the text follows the state.
+ * The task text is normalized for single-line display without a character cap;
+ * the render width clips the row instead.
+ * @param entry - one task from a validated snapshot.
+ * @param palette - active palette.
+ * @returns the styled row without its checklist indent.
+ */
+export function todoRow(entry: TodoEntry, palette: Palette): string {
+  const content = toolLabel(entry.content, Number.MAX_SAFE_INTEGER)
   if (entry.status === 'completed') return palette.success('√ ') + palette.dim(content)
   if (entry.status === 'in_progress') return palette.warning('● ') + palette.bold(palette.warning(content))
   return palette.dim('○ ' + content)
@@ -107,7 +96,7 @@ class Checklist implements Component {
 /** A rendered todo card plus whether expansion reveals more. */
 export interface TodoCardRender {
   readonly component: Component
-  /** Whether the card withholds folded rows or a failure body until expansion. */
+  /** Whether the card withholds a failure body until expansion. */
   readonly hidden: boolean
 }
 
@@ -116,11 +105,13 @@ export interface TodoCardRender {
  *
  * The Host result line repeats the counts this card derives from the same
  * list, so a successful call hides it; a failed or stopped call keeps its
- * reason next to the requested list.
+ * reason next to the requested list. Every task is rendered by default in
+ * written order, including completed items; only failure output stays behind
+ * the details footer.
  * @param block - tool call being rendered.
  * @param entries - parsed whole-list snapshot.
  * @param palette - active palette.
- * @param expanded - whether the card shows every retained row.
+ * @param expanded - whether failure output shows its full preview.
  * @returns the card and whether it withheld rows.
  */
 export function renderTodoCard(block: ToolBlock, entries: readonly TodoEntry[], palette: Palette, expanded: boolean): TodoCardRender {
@@ -133,10 +124,7 @@ export function renderTodoCard(block: ToolBlock, entries: readonly TodoEntry[], 
   const container = new Container()
   container.addChild(toolHeading(heading, palette, block))
   const body = new Container()
-  const limit = expanded ? EXPANDED_STEPS : COLLAPSED_STEPS
-  const rows = entries.slice(0, limit).map(entry => stepRow(entry, palette))
-  const hidden = entries.length - rows.length
-  if (hidden > 0) rows.push('  ' + palette.dim('… ' + moreSteps(hidden) + (expanded ? ' · preview limit' : '')))
+  const rows = entries.map(entry => todoRow(entry, palette))
   if (rows.length > 0) body.addChild(new Checklist(rows))
   let failureBody = false
   if (block.result?.trim() && (block.isError || block.stopped)) {
@@ -151,5 +139,5 @@ export function renderTodoCard(block: ToolBlock, entries: readonly TodoEntry[], 
   if (rows.length > 0 || body.children.length > 0) container.addChild(new ToolBody(body, palette))
   const state = toolStateRow(block, palette)
   if (state !== undefined) container.addChild(state)
-  return { component: container, hidden: hidden > 0 || failureBody }
+  return { component: container, hidden: failureBody }
 }

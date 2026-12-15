@@ -140,7 +140,7 @@ export class ToolCard implements Component {
       if (typeof args?.sandbox_permissions === 'string') meta.push('sandbox ' + inline(args.sandbox_permissions))
       if (meta.length > 0) addBody(new Text(palette.dim(meta.join(' · ')), 0, 0))
       if (expanded && command !== undefined) {
-        addBody(new ToolOutput(command, palette, true, 10, 'start', false, block.name === 'pwsh' ? 'powershell' : 'bash'))
+        addBody(new ToolOutput(command, palette, true, 10, 'start', false, block.pending ? undefined : block.name === 'pwsh' ? 'powershell' : 'bash'))
       } else if (command !== undefined) hidden = true
     } else {
       const pattern = stringArg(args, 'pattern')
@@ -165,7 +165,7 @@ export class ToolCard implements Component {
       // A collapsed read keeps its result for the details footer; every other card shows it at once.
       const shown = block.isError || block.stopped || (diffs.length === 0 && (block.name !== 'read' || expanded))
       if (shown) {
-        addBody(new ToolOutput(result, palette, expanded, shell ? 5 : 10, shell ? 'end' : 'start', block.isError, block.name === 'read' ? languageForPath(path) : undefined))
+        addBody(new ToolOutput(result, palette, expanded, shell ? 5 : 10, shell ? 'end' : 'start', block.isError, block.name === 'read' && !block.pending ? languageForPath(path) : undefined))
       } else if (!expanded && block.name === 'read' && diffs.length === 0) hidden = true
     }
     if (block.pending) {

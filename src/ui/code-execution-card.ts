@@ -169,7 +169,7 @@ export function renderCodeExecutionCard(block: Extract<TranscriptBlock, { kind: 
         preview.push(text)
         used += text.length + 1
       }
-      if (preview.length > 0) body.addChild(new SourcePreview(preview.join('\n'), CODE_EXECUTION_LANGUAGES[block.name], palette))
+      if (preview.length > 0) body.addChild(new SourcePreview(preview.join('\n'), block.pending ? undefined : CODE_EXECUTION_LANGUAGES[block.name], palette))
       const hidden = lines.length - preview.length
       if (hidden > 0 || shortened) body.addChild(new Text(palette.dim(
         '… ' + hidden + ' more lines' + (shortened ? ' · long lines shortened' : '')

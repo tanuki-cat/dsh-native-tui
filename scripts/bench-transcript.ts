@@ -12,6 +12,7 @@
 import { createPalette, markdownTheme } from '../src/ui/theme.js'
 import { reduceTranscriptWindow, type TranscriptEntry } from '../src/ui/transcript.js'
 import { TranscriptRenderer } from '../src/ui/transcript-renderer.js'
+import { StreamMarkdown } from '../src/ui/stream-markdown.js'
 
 const palette = createPalette('dark')
 const options = { showReasoning: true, maxEntries: 2000, palette, markdown: markdownTheme(palette) } as never
@@ -218,4 +219,46 @@ console.log('=== H. streaming markdown paragraphs ===')
   }
   for (let index = 0; index < 4000; index += 1) frame()
   measure('200 turns + markdown paragraphs', frame, 9)
+}
+
+function streamingWindow(label: string, frames: readonly number[]): void {
+  const tail = frames.slice(-40).sort((left, right) => left - right)
+  const median = tail[Math.floor(tail.length / 2)]!
+  console.log(label.padEnd(48) + 'last-40 median ' + median.toFixed(2) + ' ms   max ' + tail.at(-1)!.toFixed(2))
+}
+
+console.log('')
+console.log('=== I. streaming one long paragraph (no blank line) ===')
+{
+  // The old split only moved at a blank line, so a single 64K paragraph
+  // re-rendered its whole source on every frame.
+  const markdown = new StreamMarkdown('', markdownTheme(palette))
+  const delta = 'The quick brown fox jumps over the lazy dog while the terminal keeps repainting. '.repeat(5)
+  let text = ''
+  const frames: number[] = []
+  for (let index = 0; index < 160; index += 1) {
+    text += delta
+    const start = performance.now()
+    markdown.setText(text)
+    markdown.render(120)
+    frames.push(performance.now() - start)
+  }
+  streamingWindow('long paragraph ' + text.length + ' chars', frames)
+}
+
+console.log('')
+console.log('=== J. streaming an unclosed fenced code block ===')
+{
+  const prose = 'The quick brown fox jumps over the lazy dog while the terminal keeps repainting. '
+  const markdown = new StreamMarkdown(prose + '\n\n' + '\x60'.repeat(3) + 'ts\n', markdownTheme(palette))
+  let text = prose + '\n\n' + '\x60'.repeat(3) + 'ts\n'
+  const frames: number[] = []
+  for (let index = 0; index < 800; index += 1) {
+    text += 'const value' + String(index) + ' = ' + String(index) + ' // streamed code line\n'
+    const start = performance.now()
+    markdown.setText(text)
+    markdown.render(120)
+    frames.push(performance.now() - start)
+  }
+  streamingWindow('unclosed fence ' + text.length + ' chars', frames)
 }

@@ -49,27 +49,55 @@ describe('fixed todo strip', () => {
     strip.setTodos([{ content: 'done', status: 'completed' }, { content: 'next', status: 'pending' }])
     expect(strip.render(100)).toEqual([])
     strip.setRunning(true)
-    expect(plain(strip.render(100))).toEqual(['• Todo 1/2 steps', '  ○ next'])
+    expect(plain(strip.render(100))).toEqual(['• Todo 1/2 steps', '  √ done', '  ○ next'])
     strip.setRunning(false)
     expect(strip.render(100)).toEqual([])
   })
 
-  it('lists the active work first, then the next pending steps, capped with a fold row', () => {
+  it('renders every task in written order, keeping completed items in place', () => {
     expect(plain(panel(tasks))).toEqual([
       '• Todo 3/7 steps',
+      '  √ Inspect runtime and config wiring',
+      '  √ Remove hardcoded step and call caps',
+      '  √ Wire optional runtime limits in config',
       '  ● Run targeted cargo tests',
       '  ● Update the release notes',
       '  ○ Verify the checklist',
-      '  … 1 more step',
+      '  ○ Publish the result',
     ])
   })
 
-  it('keeps completed work out of the strip and reports it in the count', () => {
+  it('keeps completed work in the strip in its written position', () => {
     const rows = plain(panel([
       { content: 'done', status: 'completed' },
       { content: 'active', status: 'in_progress' },
+      { content: 'later', status: 'pending' },
     ]))
-    expect(rows).toEqual(['• Todo 1/2 steps', '  ● active'])
+    expect(rows).toEqual(['• Todo 1/3 steps', '  √ done', '  ● active', '  ○ later'])
+  })
+
+  it('shows long lists in full without folding active, queued or completed work', () => {
+    const many = Array.from({ length: 260 }, (_, index) => ({
+      content: 'Task ' + index,
+      status: index < 150 ? 'completed' : index < 170 ? 'in_progress' : 'pending',
+    }))
+    const rows = panel(many)
+    expect(rows).toHaveLength(261)
+    expect(rows[0]).toBe('• Todo 150/260 steps')
+    expect(rows[1]).toBe('  √ Task 0')
+    expect(rows[150]).toBe('  √ Task 149')
+    expect(rows[151]).toBe('  ● Task 150')
+    expect(rows[171]).toBe('  ○ Task 170')
+    expect(rows[260]).toBe('  ○ Task 259')
+    expect(rows.join('\n')).not.toContain('more step')
+    expect(rows.join('\n')).not.toContain('preview limit')
+  })
+
+  it('keeps long task text until the terminal width clips it', () => {
+    const long = '步骤'.repeat(200) + 'END'
+    const wide = panel([{ content: long, status: 'in_progress' }], 'plain', 2000)
+    expect(wide).toEqual(['• Todo 0/1 steps', '  ● ' + long])
+    expect(wide.join('\n')).not.toContain('…')
   })
 
   it('colours the heading and task markers in the active palette', () => {
@@ -83,6 +111,7 @@ describe('fixed todo strip', () => {
     strip.setRunning(true)
     const raw = strip.render(100).join('\n')
     expect(raw).toContain(palette.dim('• ') + palette.bold('Todo') + palette.dim(' 1/3 steps'))
+    expect(raw).toContain('  ' + palette.success('√ ') + palette.dim('done'))
     expect(raw).toContain('  ' + palette.warning('● ') + palette.bold(palette.warning('active')))
     expect(raw).toContain('  ' + palette.dim('○ later'))
   })
@@ -100,7 +129,27 @@ describe('fixed todo strip', () => {
       const rows = panel(tasks, 'plain', width)
       expect(rows.every(row => visibleWidth(row) <= width)).toBe(true)
     }
-    expect(panel(tasks, 'plain', 1)).toHaveLength(5)
+    expect(panel(tasks, 'plain', 1)).toHaveLength(8)
+    expect(panel(tasks, 'plain', 120)).toHaveLength(8)
+  })
+
+  it('reuses rendered rows until the width, list, visibility or theme invalidates', () => {
+    const strip = new TodoPanel(createPalette('plain'))
+    strip.setTodos(tasks)
+    strip.setRunning(true)
+    const wide = strip.render(120)
+    expect(strip.render(120)).toBe(wide)
+    const narrow = strip.render(60)
+    expect(narrow).not.toBe(wide)
+    expect(strip.render(60)).toBe(narrow)
+    strip.invalidate()
+    expect(strip.render(60)).not.toBe(narrow)
+    strip.setTodos([{ content: 'new work', status: 'in_progress' }])
+    expect(strip.render(60).join('\n')).toContain('new work')
+    strip.setRunning(false)
+    expect(strip.render(60)).toEqual([])
+    strip.setRunning(true)
+    expect(strip.render(60).join('\n')).toContain('new work')
   })
 
   it('escapes control sequences in model-provided task text', () => {
@@ -121,7 +170,7 @@ describe('completed todo strip', () => {
     strip.setRunning(true)
     expect(strip.render(100)).toEqual(['• Todo 0/2 steps', '  ● a', '  ○ b'])
     strip.setTodos([{ content: 'a', status: 'completed' }, { content: 'b', status: 'completed' }])
-    expect(strip.render(100)).toEqual(['• Todo 2/2 steps'])
+    expect(strip.render(100)).toEqual(['• Todo 2/2 steps', '  √ a', '  √ b'])
     vi.advanceTimersByTime(COMPLETED_LINGER_MS)
     expect(requestRender).toHaveBeenCalledTimes(1)
     expect(strip.render(100)).toEqual([])
@@ -132,7 +181,7 @@ describe('completed todo strip', () => {
     const strip = new TodoPanel(createPalette('plain'), requestRender)
     strip.setRunning(true)
     strip.setTodos([{ content: 'a', status: 'completed' }])
-    expect(strip.render(100)).toEqual(['• Todo 1/1 steps'])
+    expect(strip.render(100)).toEqual(['• Todo 1/1 steps', '  √ a'])
     strip.setRunning(false)
     expect(strip.render(100)).toEqual([])
     vi.advanceTimersByTime(COMPLETED_LINGER_MS)
@@ -144,9 +193,9 @@ describe('completed todo strip', () => {
     strip.setRunning(true)
     strip.setTodos([{ content: 'a', status: 'completed' }])
     strip.setTodos([{ content: 'a', status: 'completed' }, { content: 'b', status: 'in_progress' }])
-    expect(strip.render(100)).toEqual(['• Todo 1/2 steps', '  ● b'])
+    expect(strip.render(100)).toEqual(['• Todo 1/2 steps', '  √ a', '  ● b'])
     vi.advanceTimersByTime(COMPLETED_LINGER_MS)
-    expect(strip.render(100)).toEqual(['• Todo 1/2 steps', '  ● b'])
+    expect(strip.render(100)).toEqual(['• Todo 1/2 steps', '  √ a', '  ● b'])
   })
 
   it('does not linger over a completed snapshot that predates the running turn', () => {

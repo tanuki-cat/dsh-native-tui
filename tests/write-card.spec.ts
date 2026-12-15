@@ -128,4 +128,15 @@ describe('write content cards', () => {
     expect(text).not.toContain('SOURCE_LINE_0011')
     expect(text).toContain('4990 more lines, 5000 total')
   })
+
+  it('renders plain source while a write is pending and highlights once it settles', () => {
+    const colored = createPalette('dark')
+    const block = write("const message = 'hello'")
+    const pending = renderTranscriptBlock({ ...block, pending: true, result: undefined, diffs: undefined },
+      { ...options, palette: colored }).render(120).join('\n')
+    expect(pending).toContain("const message = 'hello'")
+    expect(pending).not.toContain(colored.accent('const'))
+    const settled = renderTranscriptBlock(block, { ...options, palette: colored }).render(120).join('\n')
+    expect(settled).toContain(colored.accent('const'))
+  })
 })

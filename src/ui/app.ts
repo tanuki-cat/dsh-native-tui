@@ -1,4 +1,4 @@
-import { TuiAltScreen } from '@earendil-works/pi-tui'
+import { isKeyRelease, matchesKey, TuiAltScreen } from '@earendil-works/pi-tui'
 import type { Context } from '@deepseek-ai/cordis'
 import { bindModelSelection } from '../runtime/model-selection.js'
 import type {} from '@deepseek-ai/dsh-commands'
@@ -74,7 +74,7 @@ export async function startTerminalApp(
   // iTerm2 appends the foreground job's argv[0] to the tab title; a Node
   // process is named `node`, which says nothing about the program.
   process.title = 'dsh'
-  const { terminal, terminalTheme, palette, tui, header, editor, goalPanel, todoPanel, waitStatus, status, renderer } =
+  const { terminal, terminalTheme, palette, tui, header, editor, goalPanel, todoPanel, dock, waitStatus, status, renderer } =
     createTerminalSurface(config)
   /** Host projection of the Session's whole todo list. */
   const projections = host.get('sessionProjections') as SessionProjectionsService | undefined
@@ -832,6 +832,12 @@ export async function startTerminalApp(
   }
 
   const handleGlobalInput = (data: string): { consume: true } | undefined => {
+    if (dock !== undefined && !isKeyRelease(data) && (matchesKey(data, 'alt+up') || matchesKey(data, 'alt+down'))) {
+      if (dock.hasOverflow) {
+        dock.scrollBy(matchesKey(data, 'alt+up') ? -1 : 1)
+        return { consume: true }
+      }
+    }
     const shortcut = globalShortcut(data, {
       running: active.agent.status === 'running',
       editorFocused: tui.getFocusedComponent() === editor,
@@ -874,7 +880,14 @@ export async function startTerminalApp(
     warmTranscript()
     subscribeActive()
     tui.start()
-    terminalTheme.connect(tui, () => { renderer.refreshPalette(); status.invalidate(); frames.reset(); paintStatus(); tui.requestRender(true) })
+    terminalTheme.connect(tui, () => {
+      renderer.refreshPalette()
+      todoPanel.invalidate()
+      status.invalidate()
+      frames.reset()
+      paintStatus()
+      tui.requestRender(true)
+    })
     tui.setFocus(editor)
     tui.requestRender()
     void refreshContextWindow()

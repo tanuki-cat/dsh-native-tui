@@ -17,6 +17,8 @@ import { ToolCard } from './tool-card.js'
 import { ContextMessage } from './context-message.js'
 import { isCodeExecutionTool, renderTranscriptBlock } from './transcript-render.js'
 import { EditGroupCard, groupEdits, type DisplayBlock } from './edit-group.js'
+import { clearSourcePreviewCache } from './source-preview.js'
+import { clearToolOutputCache } from './tool-output.js'
 
 function renderDisplayBlock(block: DisplayBlock, options: TranscriptOptions): Component {
   return block.kind === 'edits' ? new EditGroupCard(block.tools, options) : renderTranscriptBlock(block, options)
@@ -41,6 +43,10 @@ class MemoBlock implements Component {
   private inner: Component
   private width = -1
   private lines: string[] | undefined
+  /** Last click-chosen expansion; undefined follows the global Ctrl+O switch. */
+  localOverride: boolean | undefined
+  /** Reports a click-chosen state so the renderer can carry it across rebuilds. */
+  onLocalOverride: ((expanded: boolean) => void) | undefined
 
   constructor(inner: Component) {
     this.inner = inner
@@ -68,20 +74,32 @@ class MemoBlock implements Component {
   }
 
   setExpanded(expanded: boolean): void {
-    if (!(this.inner instanceof ToolCard) && !(this.inner instanceof EditGroupCard) && !(this.inner instanceof ContextMessage)) return
+    if (!isExpandableInner(this.inner)) return
     this.inner.setExpanded(expanded)
     this.lines = undefined
   }
 
+  /** Apply a global toggle unless this card already holds a local click state. */
+  setGlobalExpanded(expanded: boolean): void {
+    if (this.localOverride !== undefined) return
+    this.setExpanded(expanded)
+  }
+
   refreshPalette(block: DisplayBlock, options: TranscriptOptions): void {
-    const expanded = this.inner instanceof ToolCard || this.inner instanceof EditGroupCard || this.inner instanceof ContextMessage ? this.inner.isExpanded : options.toolsExpanded
+    const expanded = this.localOverride ?? (isExpandableInner(this.inner) ? this.inner.isExpanded : options.toolsExpanded ?? false)
     this.inner = renderDisplayBlock(block, { ...options, toolsExpanded: expanded })
     this.lines = undefined
   }
 
   handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
     const result = this.inner.handleMouse?.(event)
-    if (result?.handled) this.lines = undefined
+    if (result?.handled) {
+      if (isExpandableInner(this.inner)) {
+        this.localOverride = this.inner.isExpanded
+        this.onLocalOverride?.(this.localOverride)
+      }
+      this.lines = undefined
+    }
     return result
   }
 
@@ -90,6 +108,11 @@ class MemoBlock implements Component {
     this.width = -1
     this.inner.invalidate?.()
   }
+}
+
+/** Components whose expansion is a user-toggleable card state. */
+function isExpandableInner(inner: Component): inner is ToolCard | EditGroupCard | ContextMessage {
+  return inner instanceof ToolCard || inner instanceof EditGroupCard || inner instanceof ContextMessage
 }
 
 /**
@@ -179,8 +202,13 @@ export class TranscriptRenderer {
   private extra: readonly TranscriptBlock[] = []
   /** Component per stable block identity from the previous rebuild. */
   private cached = new Map<string, { readonly block: DisplayBlock; readonly component: Component }>()
+  /** Click-chosen expansion per stable block identity, kept across rebuilds. */
+  private readonly localOverrides = new Map<string, boolean>()
   /** Block list from the previous rebuild, for detecting a frame with nothing new. */
   private paintedBlocks: readonly TranscriptBlock[] | undefined
+  /** Reducer version and notice references the painted blocks were built from. */
+  private paintedReducerVersion = -1
+  private paintedNotices: readonly TranscriptBlock[] = []
   private changed = false
   private cold = false
   private retained = 0
@@ -265,7 +293,7 @@ export class TranscriptRenderer {
   toggleToolPreviews(): void {
     this.options = { ...this.options, toolsExpanded: !this.options.toolsExpanded }
     for (const cached of this.cached.values()) {
-      if ((cached.block.kind === 'tool' || cached.block.kind === 'edits' || cached.block.kind === 'context') && cached.component instanceof MemoBlock) cached.component.setExpanded(this.options.toolsExpanded ?? false)
+      if ((cached.block.kind === 'tool' || cached.block.kind === 'edits' || cached.block.kind === 'context') && cached.component instanceof MemoBlock) cached.component.setGlobalExpanded(this.options.toolsExpanded ?? false)
     }
     this.paintedBlocks = undefined
     this.rebuild()
@@ -273,6 +301,8 @@ export class TranscriptRenderer {
 
   /** Recreate styled leaves after terminal colors change, preserving local expansion. */
   refreshPalette(): void {
+    clearSourcePreviewCache()
+    clearToolOutputCache()
     for (const cached of this.cached.values()) {
       if (cached.component instanceof MemoBlock) cached.component.refreshPalette(cached.block, this.options)
     }
@@ -329,6 +359,7 @@ export class TranscriptRenderer {
     this.options.toolMemory?.callBySeq.clear()
     this.options.toolMemory?.knownCalls.clear()
     this.cached.clear()
+    this.localOverrides.clear()
     this.resetReduction()
     this.paintedBlocks = undefined
     this.changed = false
@@ -340,6 +371,16 @@ export class TranscriptRenderer {
     this.reducedEntries = []
     this.liveStart = undefined
     this.entryWindow = undefined
+    this.paintedReducerVersion = -1
+  }
+
+  /** Whether the local notices are the very same block objects as the painted ones. */
+  private sameNotices(): boolean {
+    if (this.paintedNotices.length !== this.extra.length) return false
+    for (let index = 0; index < this.extra.length; index += 1) {
+      if (this.paintedNotices[index] !== this.extra[index]) return false
+    }
+    return true
   }
 
   private canSettleLiveTail(): boolean {
@@ -368,6 +409,19 @@ export class TranscriptRenderer {
   }
 
   private rebuild(): void {
+    // Hot path for frames with no new entries or notices: no reduce, no full
+    // block comparison, no allocation. All option/mode changes invalidate
+    // paintedBlocks first, so a skip can only mean the window really is unchanged.
+    if (this.paintedBlocks !== undefined
+      && this.entryWindow === this.entries
+      && this.reducedEntries.length === this.entries.length
+      && (this.entries.length === 0 || (this.reducedEntries[0] === this.entries[0]
+        && this.reducedEntries.at(-1) === this.entries[this.reducedEntries.length - 1]))
+      && this.sameNotices()) {
+      this.changed = false
+      this.cold = false
+      return
+    }
     const sameWindow = this.entryWindow === this.entries
       && this.reducedEntries[0] === this.entries[0]
       && this.reducedEntries.at(-1) === this.entries[this.reducedEntries.length - 1]
@@ -414,10 +468,20 @@ export class TranscriptRenderer {
     blocks.push(...pending, ...trailing)
     const previous = this.paintedBlocks
     const cold = previous === undefined
-    this.changed = previous === undefined || !sameTranscriptBlocks(previous, blocks)
+    const reducerUnchanged = previous !== undefined
+      && this.reducer.version === this.paintedReducerVersion
+      && this.sameNotices()
+    this.changed = previous === undefined
+      || !(reducerUnchanged || sameTranscriptBlocks(previous, blocks))
     this.cold = cold && this.changed
-    if (!this.changed) return
+    if (!this.changed) {
+      this.paintedReducerVersion = this.reducer.version
+      this.paintedNotices = this.extra.slice()
+      return
+    }
     this.paintedBlocks = blocks
+    this.paintedReducerVersion = this.reducer.version
+    this.paintedNotices = this.extra.slice()
     const next = new Map<string, { readonly block: DisplayBlock; readonly component: Component }>()
     let liveChars = 0
     this.container.clear()
@@ -430,11 +494,22 @@ export class TranscriptRenderer {
       const component = previous !== undefined && (sameTranscriptBlock(previous.block, block)
         || previous.component instanceof MemoBlock && previous.component.update(block, this.options))
         ? previous.component
-        : new MemoBlock(renderDisplayBlock(block, this.options))
+        : this.createMemoBlock(block, key)
       if (key !== undefined) next.set(key, { block, component })
       this.container.addChild(component)
     }
     this.cached = next
+    for (const key of this.localOverrides.keys()) if (!next.has(key)) this.localOverrides.delete(key)
     this.liveChars = liveChars
+  }
+
+  /** Build one memo row, carrying a click-chosen expansion across component recreation. */
+  private createMemoBlock(block: DisplayBlock, key: string | undefined): MemoBlock {
+    const override = key === undefined ? undefined : this.localOverrides.get(key)
+    const expanded = override ?? this.options.toolsExpanded ?? false
+    const memo = new MemoBlock(renderDisplayBlock(block, { ...this.options, toolsExpanded: expanded }))
+    if (override !== undefined) memo.localOverride = override
+    if (key !== undefined) memo.onLocalOverride = value => { this.localOverrides.set(key, value) }
+    return memo
   }
 }

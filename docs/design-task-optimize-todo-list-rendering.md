@@ -145,3 +145,19 @@
 修复：新增 `src/runtime/todo-reminder.ts`，在 native-tui 插件装载时安装 `installTodoReminderFallback(ctx)`。它订阅 `session/event`，为每个 Session 记录最近一次未完成 `todo/write` 与之后累计的 `assistant/message` 数；在 `agent/pre-step` 的 `next()` 之后检查四件事：Host 的 `todoReminder` projection 已注册（说明 reminder 开启）、本步 decision 还没有 `todo-reminder`、`ctx.get('tools').get('todo_write', agent)` 为 undefined（Host 自己会跳过）、已连续累计 8 个未更新 step。满足时往 `decision.messages` 追加与 Host 相同 source/form/sections 的 `todo-reminder` snapshot。若 Host 能直接看到工具或已经自己添加提醒，则原样返回，避免 standard 下重复。`TODO_REMINDER_INTERVAL_STEPS = 8` 与 shipped 的 standard / ptc / cordis preset 保持一致；收到 reminder 或新的 `todo/write` 会重置计数，完成清单不提醒。
 
 验证：`tests/todo-reminder.spec.ts` 8 项通过（阈值、Host 已有消息不重、工具直接可见时让给 Host、reminder 关闭、新快照重置、完成态、从 `todos` projection 初始化继续会话、已中止 step 不追加）；`tests/index.spec.ts` 的 effect 注册序号随新增监听 +1。`pnpm check` 通过：154 个测试文件 / 2,267 项测试、typecheck、build。`node scripts/fake-tty-todo-reminder.mjs` 从只跑 standard 扩为 **standard + ptc**，两者都 PASS 且逐帧断言只有 1 行 `◇ context · todo-reminder`（修复前 ptc 0 行、误判 Host 成功后 standard 曾出现 2 行）；`node scripts/fake-tty-todo-list.mjs` 四配置 PASS。
+
+## 完整列表默认渲染（2026-12-15）
+
+需求：待办不默认截断、不需要手动展开，直接渲染完整列表；完成项不从渲染列表移除。
+
+改动：
+
+1. `todo-card.ts` 移除 `COLLAPSED_STEPS=10`、`EXPANDED_STEPS=200`、`STEP_CHARS=1000` 与折叠计数行；`todoRow()` 成为卡片与固定条共享的行渲染函数，按状态着色，长任务文本只做单行规范化、不按字符数截断，由实际列宽裁剪。`renderTodoCard` 默认按写入顺序渲染全部任务（含完成项），成功卡片不再产生 `Show details · ctrl+o` 页脚；失败或中断的结果预览仍保留详情入口。
+2. `todo-panel.ts` 移除 `MAX_TASKS=3` 和固定条折叠行，不再把已完成项只计入数字；回合运行期间按写入顺序显示完整列表，完成项以绿色 `√` 保留在原位，进行中 `●` 与待办 `○` 继续保留，全完成停留 2 秒仍显示全部勾选行，回合结束/切换会话/清空仍隐藏。
+3. `README.md` 同步两处待办行为说明；不改变 Host 事件、`todos` projection、`todo_write` 执行、PTC compact 摘要或失败回退语义。
+
+验证：
+
+- `tests/todo-card.spec.ts`：12 条列表默认渲染全部任务且无折叠行/详情入口；251 条列表完整渲染并保留完成项原位；长任务在宽终端不按字符数截断。`tests/todo-panel.spec.ts`：固定条按写入顺序含完成项；260 条任务全部渲染；长任务不被字符上限截断；颜色、宽度与全完成停留断言同步。
+- `scripts/fake-tty-todo-list.mjs`：真实 Host 的首次写入扩为 12 条（3 完成、1 进行中、8 待办），在主屏/全屏 × 100 列 dark / 60 列 light 四组实际帧中断言卡片与固定条均逐条渲染 12 条、无 `more step`/`Show details`，完成项保留原位；四配置 PASS。`node scripts/fake-tty-todo-reminder.mjs` standard + ptc PASS。
+- `pnpm check` 通过：154 个测试文件 / 2,275 项测试、typecheck、build。

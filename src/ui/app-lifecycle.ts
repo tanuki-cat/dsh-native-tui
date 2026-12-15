@@ -16,6 +16,7 @@ import {
   Text,
   TuiAltScreen,
   VStack,
+  type Component,
 } from '@earendil-works/pi-tui'
 import type { TurnEndReason } from '@deepseek-ai/dsh-session/types'
 import type { ResolvedConfig } from '../config.js'
@@ -36,6 +37,7 @@ import { TranscriptRenderer } from './transcript-renderer.js'
 import { WAIT_ROW_TICK_MS, TurnStatus, WaitStatusLine, type WaitRetry } from './waiting.js'
 import { TodoPanel } from './todo-panel.js'
 import { GoalPanel } from './goal-panel.js'
+import { FullscreenDock } from './fullscreen-dock.js'
 
 /** Exit status a signal-triggered shutdown reports. */
 export const SIGNAL_EXIT_CODE = 143
@@ -112,10 +114,53 @@ export interface TerminalSurface {
   readonly editor: PromptEditor
   readonly goalPanel: GoalPanel
   readonly todoPanel: TodoPanel
+  /** Fullscreen-only bounded Goal/Todo viewport; undefined on the main screen. */
+  readonly dock: FullscreenDock | undefined
   readonly waitStatus: WaitStatusLine
   readonly status: StatusBar
   readonly renderer: TranscriptRenderer
   readonly transcript: TranscriptBody
+}
+
+/** Components the fullscreen layout gives explicit height constraints to. */
+export interface FullscreenLayoutParts {
+  readonly header: Text
+  readonly headerGap: Spacer
+  readonly transcript: TranscriptBody
+  readonly composerGap: Component
+  readonly dock: FullscreenDock
+  readonly waitStatus: WaitStatusLine
+  readonly editor: PromptEditor
+  readonly status: StatusBar
+}
+
+/**
+ * Build the fullscreen VStack with explicit grow/shrink minimums.
+ *
+ * Only the transcript grows into spare rows. The editor, wait row, status bar
+ * and bounded dock keep their declared minimums; secondary top chrome yields
+ * rows first when the terminal is short or the editor grows.
+ * @param parts - chrome and dock components shared with the terminal surface.
+ * @returns the layout root mounted on the alternate screen.
+ */
+export function createFullscreenLayout(parts: FullscreenLayoutParts): VStack {
+  return new VStack([
+    { component: parts.header, basis: 'auto', shrink: 1000, minSize: 0 },
+    { component: parts.headerGap, basis: 'auto', shrink: 1000, minSize: 0 },
+    { component: new Spacer(1), basis: 'auto', shrink: 1000, minSize: 0 },
+    {
+      component: new ScrollView(parts.transcript, { follow: 'end', primary: true, overscroll: 'chain' }),
+      basis: 0,
+      grow: 1,
+      minSize: 1,
+      shrink: 0,
+    },
+    { component: parts.composerGap, basis: 'auto', shrink: 100, minSize: 0 },
+    { component: parts.dock, basis: 'auto', shrink: 0, minSize: 0 },
+    { component: parts.waitStatus, basis: 'auto', shrink: 0, minSize: 1 },
+    { component: parts.editor, basis: 'auto', shrink: 1, minSize: 3 },
+    { component: parts.status, basis: 'auto', shrink: 0, minSize: 2 },
+  ])
 }
 
 /**
@@ -156,24 +201,10 @@ export function createTerminalSurface(config: ResolvedConfig): TerminalSurface {
   // Vertical breathing room only: the transcript shares the full-width column
   // with the header, status and prompt.
   const transcript = new TranscriptBody(renderer.container)
+  let dock: FullscreenDock | undefined
   if (tui instanceof TuiAltScreen) {
-    tui.setLayoutRoot(new VStack([
-      { component: header, basis: 'auto' },
-      { component: headerGap, basis: 'auto' },
-      { component: new Spacer(1), basis: 'auto' },
-      {
-        component: new ScrollView(transcript, { follow: 'end', primary: true, overscroll: 'chain' }),
-        basis: 0,
-        grow: 1,
-        minSize: 1,
-      },
-      { component: composerGap, basis: 'auto' },
-      { component: goalPanel, basis: 'auto' },
-      { component: todoPanel, basis: 'auto' },
-      { component: waitStatus, basis: 'auto' },
-      { component: editor, basis: 'auto' },
-      { component: status, basis: 'auto' },
-    ]))
+    dock = new FullscreenDock(palette, goalPanel, todoPanel, () => terminal.rows, () => tui.requestRender())
+    tui.setLayoutRoot(createFullscreenLayout({ header, headerGap, transcript, composerGap, dock, waitStatus, editor, status }))
   }
   else {
     tui.addChild(header)
@@ -188,7 +219,7 @@ export function createTerminalSurface(config: ResolvedConfig): TerminalSurface {
     tui.addChild(status)
   }
   tui.setFocus(editor)
-  return { terminal, tui, terminalTheme, palette, header, editor, goalPanel, todoPanel, waitStatus, status, renderer, transcript }
+  return { terminal, tui, terminalTheme, palette, header, editor, goalPanel, todoPanel, dock, waitStatus, status, renderer, transcript }
 }
 
 /**

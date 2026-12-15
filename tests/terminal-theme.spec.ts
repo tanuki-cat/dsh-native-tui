@@ -113,4 +113,23 @@ describe('terminal color adaptation', () => {
     expect(output).toContain('38;2;157;157;162')
     expect(output).toContain('Hide details · ctrl+o')
   })
+
+  it.each(['context', 'tool'] as const)('keeps clicked %s expansion across Ctrl+O toggles and theme refresh', kind => {
+    const theme = createTerminalTheme('auto', 'truecolor')
+    const renderer = new TranscriptRenderer({ palette: theme.palette, markdown: markdownTheme(theme.palette), showReasoning: true, maxEntries: 100 })
+    const block: TranscriptBlock = kind === 'context'
+      ? { kind: 'context', label: 'runtime', text: 'DETAIL SOURCE', seq: 1 }
+      : { kind: 'tool', callId: 'call', name: 'bash', args: '{"command":"ls"}', pending: false,
+          result: Array.from({ length: 10 }, (_, index) => 'DETAIL SOURCE ' + index).join('\n'), seq: 1 }
+    renderer.setNotices([block])
+    renderer.container.handleMouse({ type: 'click', button: 'left', x: 1, y: 0, screenX: 1, screenY: 0,
+      width: 100, height: 1, shift: false, alt: false, ctrl: false })
+    renderer.toggleToolPreviews()
+    renderer.toggleToolPreviews()
+    theme.update(screenshot)
+    renderer.refreshPalette()
+    const output = renderer.container.render(100).join('\n')
+    expect(output).toContain(kind === 'tool' ? 'DETAIL SOURCE 0' : 'DETAIL SOURCE')
+    expect(output).toContain('Hide details · ctrl+o')
+  })
 })

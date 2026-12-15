@@ -171,7 +171,8 @@ describe('edited files presentation', () => {
     expect(text(renderer)).toContain('Hide details')
     renderer.toggleToolPreviews()
     renderer.toggleToolPreviews()
-    expect(text(renderer)).toContain('Show details')
+    // A clicked card keeps its local expansion through the two global toggles.
+    expect(text(renderer)).toContain('Hide details')
   })
 
   it('toggles through the details row while ignoring diff row clicks and modified clicks', () => {

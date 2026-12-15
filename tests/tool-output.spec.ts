@@ -77,6 +77,24 @@ describe('ToolOutput', () => {
     const lines = new ToolOutput(raw, palette, true, 100_000).render(200)
     expect(lines.at(-1)?.trim()).toBe('… [' + String(full.length - safeCut(full, 65_536)) + ' chars omitted by preview limit]')
   })
+
+  it('reuses the prepared styled output for identical settings and caps expanded highlighting', () => {
+    const body = 'if true then echo cache\n'.repeat(2000) + 'END_CACHE'
+    highlighted.mockClear()
+    const first = new ToolOutput(body, palette, false, 5, 'end', false, 'bash')
+    expect(highlighted).toHaveBeenCalled()
+    highlighted.mockClear()
+    const second = new ToolOutput(body, palette, false, 5, 'end', false, 'bash')
+    expect(highlighted).not.toHaveBeenCalled()
+    expect(second.render(60)).toEqual(first.render(60))
+    new ToolOutput(body, palette, true, 5, 'end', false, 'bash')
+    expect(highlighted).toHaveBeenCalled()
+
+    const huge = 'const value = 1\n'.repeat(3000)
+    highlighted.mockClear()
+    new ToolOutput(huge, palette, true, 5, 'start', false, 'typescript')
+    expect(highlighted.mock.calls.at(-1)?.[0].length).toBeLessThan(huge.length)
+  })
 })
 
 describe('tool labels', () => {

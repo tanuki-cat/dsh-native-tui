@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Markdown, setCapabilityOverrides } from '@earendil-works/pi-tui'
 import { createPalette, markdownTheme } from '../src/ui/theme.js'
 import { StreamMarkdown } from '../src/ui/stream-markdown.js'
@@ -163,5 +163,42 @@ describe('StreamMarkdown', () => {
 
     const trailingRef = prose.repeat(30) + '\n\nSee [link][ref].\n\n' + prose.repeat(20) + '\n\n[ref]: https://example.com'
     expectSameAsMarkdown(new StreamMarkdown(trailingRef, theme), trailingRef, 40)
+  })
+
+  it('matches a fresh Markdown while an unclosed top-level fence streams past the split threshold', () => {
+    let text = prose + '\n\n' + fence + 'ts\n'
+    const stream = new StreamMarkdown(text, theme)
+    for (let index = 0; index < 400; index += 1) {
+      text += 'const value' + String(index) + ' = ' + String(index)
+      stream.setText(text)
+      if (index % 25 === 0) expectSameAsMarkdown(stream, text, 60)
+      text += '\n'
+      stream.setText(text)
+      if (index % 25 === 0) expectSameAsMarkdown(stream, text, 60)
+    }
+    text += fence + '\nAfter the fence.\n'
+    stream.setText(text)
+    expectSameAsMarkdown(stream, text, 60)
+  })
+
+  it('bounds the live Markdown input while a single long paragraph streams', () => {
+    const spy = vi.spyOn(Markdown.prototype, 'setText')
+    try {
+      const stream = new StreamMarkdown('', theme)
+      let text = ''
+      for (let index = 0; index < 160; index += 1) {
+        text += prose.repeat(5)
+        stream.setText(text)
+        stream.render(120)
+      }
+      expect(text.length).toBeGreaterThan(60_000)
+      const lengths = spy.mock.calls.map(call => String(call[0]).length)
+      expect(Math.max(...lengths)).toBeLessThan(6000)
+      const painted = stream.render(120).join('\n').replace(/\s+/gu, ' ')
+      expect(painted).toContain(prose.trim())
+      expect(lengths.at(-1)).toBeLessThan(6000)
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

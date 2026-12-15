@@ -24,12 +24,18 @@ export class TranscriptMainScreen extends TuiMainScreen {
       }
       const previousMarker = marker.exec(before)?.[0]
       const nextMarker = marker.exec(after)?.[0]
-      if (previousMarker === undefined || nextMarker === undefined) continue
       // Strip SGR only: a link target, image payload, or terminal control change
       // must still reach pi-tui's normal differential comparison.
       const normalized = this.applyLineResets([after])[0]!
       const plainBefore = before.replace(sgr, '')
       const plainAfter = normalized.replace(sgr, '')
+      if (previousMarker === undefined || nextMarker === undefined) {
+        // Scrollback cannot repaint a color-only change (for example source
+        // preview highlighting once a streaming card settles). Keep the older
+        // row so the diff stays local and native history is not cleared.
+        if (plainBefore === plainAfter) lines[index] = before.endsWith(reset) ? before.slice(0, -reset.length) : before
+        continue
+      }
       if (editedSummary.test(plainBefore) && editedSummary.test(plainAfter)
         && previous.previousLines[index + 1] === this.applyLineResets([lines[index + 1] ?? ''])[0]) {
         lines[index] = before.endsWith(reset) ? before.slice(0, -reset.length) : before

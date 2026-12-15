@@ -7,15 +7,8 @@
 
 import { stripTerminalSequences, truncateToWidth, type Component } from '@earendil-works/pi-tui'
 import type { Palette } from './theme.js'
-import { toolLabel } from './tool-output.js'
-import { moreSteps, todoItems, type TodoEntry } from './todo-card.js'
+import { todoItems, todoRow, type TodoEntry } from './todo-card.js'
 import { activityHeading } from './waiting.js'
-
-/** Task rows the strip shows before folding the rest into one dim row. */
-const MAX_TASKS = 3
-
-/** Characters one task row keeps; the terminal width clips it further. */
-const TASK_CHARS = 160
 
 /** How long an all-completed list stays visible before the strip hides. */
 export const COMPLETED_LINGER_MS = 2_000
@@ -29,18 +22,21 @@ function sameTasks(left: readonly TodoEntry[], right: readonly TodoEntry[]): boo
 /**
  * Render the current todo list as a fixed block above the prompt.
  *
- * Only the work still in flight is repeated here: the transcript card keeps
- * the full history, while this strip stays inside a few rows and lists the
- * in-progress tasks first. Queued work stays visible before the model marks a
- * task `in_progress`, so a plan cannot vanish mid-turn; a list that just became
- * fully completed while the turn is running keeps its final count for a
- * moment, then leaves.
+ * The whole current list is rendered in the order the model wrote it, with
+ * completed work kept in place rather than dropped or moved to the bottom.
+ * Nothing is folded behind a count or expansion hint: queued work stays
+ * visible before the model marks a task `in_progress`, and a list that just
+ * became fully completed while the turn is running keeps its final count and
+ * checked rows for a moment, then leaves.
  */
 export class TodoPanel implements Component {
   private tasks: readonly TodoEntry[] = []
   private running = false
   private completed = false
   private timer: ReturnType<typeof setTimeout> | undefined
+  /** Rendered rows for (tasks, width, palette); cleared on any state or theme change. */
+  private cachedWidth = -1
+  private cachedLines: string[] | undefined
 
   constructor(
     private readonly palette: Palette,
@@ -55,6 +51,7 @@ export class TodoPanel implements Component {
   setTodos(value: unknown): boolean {
     const tasks = todoItems(value) ?? []
     if (sameTasks(this.tasks, tasks)) return false
+    this.invalidateCache()
     this.tasks = tasks
     // A snapshot that was already complete when the turn was idle (for example
     // the lingering projection after attaching to a stored Session) is history,
@@ -77,6 +74,7 @@ export class TodoPanel implements Component {
    */
   setRunning(running: boolean): boolean {
     if (this.running === running) return false
+    this.invalidateCache()
     this.running = running
     if (!running) {
       this.completed = false
@@ -87,30 +85,36 @@ export class TodoPanel implements Component {
 
   render(width: number): string[] {
     if (!this.running || this.tasks.length === 0) return []
+    if (this.cachedLines !== undefined && this.cachedWidth === width) return this.cachedLines
     const active = this.tasks.filter(task => task.status === 'in_progress')
     const pending = this.tasks.filter(task => task.status === 'pending')
     if (active.length === 0 && pending.length === 0) {
-      // A list that just finished keeps its count for one beat, then leaves.
+      // A list that just finished keeps its count and checked rows for one beat, then leaves.
       if (!this.completed) return []
-      return this.clip([activityHeading('Todo', this.palette, ' ' + String(this.tasks.length) + '/' + String(this.tasks.length) + ' steps')], width)
+      return this.store(width, this.clip(this.rows(), width))
     }
     const completed = this.tasks.filter(task => task.status === 'completed').length
-    const shown = [...active, ...pending].slice(0, MAX_TASKS)
-    const hidden = active.length + pending.length - shown.length
-    const rows = [activityHeading('Todo', this.palette, ' ' + String(completed) + '/' + String(this.tasks.length) + ' steps')]
-    for (const task of shown) rows.push('  ' + this.taskRow(task))
-    if (hidden > 0) rows.push('  ' + this.palette.dim('… ' + moreSteps(hidden)))
-    return this.clip(rows, width)
+    return this.store(width, this.clip(this.rows(String(completed)), width))
   }
 
-  invalidate(): void {}
+  invalidate(): void { this.invalidateCache() }
 
-  /** One in-flight or upcoming task; completed work stays in the transcript card. */
-  private taskRow(task: TodoEntry): string {
-    const content = toolLabel(task.content, TASK_CHARS)
-    return task.status === 'in_progress'
-      ? this.palette.warning('● ') + this.palette.bold(this.palette.warning(content))
-      : this.palette.dim('○ ' + content)
+  private store(width: number, lines: string[]): string[] {
+    this.cachedWidth = width
+    this.cachedLines = lines
+    return lines
+  }
+
+  private invalidateCache(): void {
+    this.cachedWidth = -1
+    this.cachedLines = undefined
+  }
+
+  /** Heading followed by every task row in written order, sharing the card's markers. */
+  private rows(done = String(this.tasks.length)): string[] {
+    const rows = [activityHeading('Todo', this.palette, ' ' + done + '/' + String(this.tasks.length) + ' steps')]
+    for (const task of this.tasks) rows.push('  ' + todoRow(task, this.palette))
+    return rows
   }
 
   /** Hide the completion count after one short beat and repaint the frame without it. */
@@ -119,6 +123,7 @@ export class TodoPanel implements Component {
     const timer = setTimeout(() => {
       this.timer = undefined
       this.completed = false
+      this.invalidateCache()
       this.requestRender()
     }, COMPLETED_LINGER_MS)
     timer.unref?.()
