@@ -3,6 +3,7 @@ import {
   DEFAULT_CONTEXT_WINDOW,
   DEFAULT_MAX_OUTPUT_TOKENS,
   cnProfile,
+  conversationIdentityHeaders,
   credentialExpiresAt,
   enProfile,
   normalizeEnPayload,
@@ -41,6 +42,21 @@ describe('codebuddy profiles', () => {
     expect(cnProfile.headers()).not.toHaveProperty('Authorization')
     expect(cnProfile.headers('token-1').Authorization).toBe('Bearer token-1')
     expect(enProfile.chatExtraHeaders?.Accept).toContain('text/event-stream')
+  })
+
+  it('mints a distinct UUID identity for every outbound request', () => {
+    const keys = ['X-Conversation-ID', 'X-Conversation-Request-ID', 'X-Conversation-Message-ID'] as const
+    const first = conversationIdentityHeaders()
+    const second = conversationIdentityHeaders()
+    expect(Object.keys(first).sort()).toEqual([...keys].sort())
+    expect(Object.keys(second).sort()).toEqual([...keys].sort())
+    const ids = [...keys.map(key => first[key]), ...keys.map(key => second[key])]
+    for (const id of ids) {
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u)
+    }
+    expect(new Set(ids).size).toBe(6)
+    expect(enProfile.sendsConversationIdentity).toBe(true)
+    expect(cnProfile.sendsConversationIdentity).toBeUndefined()
   })
 
   it('always leads with a system message, the gateways require one', async () => {
