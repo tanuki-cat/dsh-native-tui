@@ -17,14 +17,13 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)))
-const strip = text => text.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?/g, '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-const todos = [
-  { content: 'Inspect runtime and config wiring', status: 'completed' },
-  { content: 'Remove hardcoded step and call caps', status: 'completed' },
-  { content: 'Wire optional runtime limits in config', status: 'completed' },
-  { content: 'Run targeted cargo tests', status: 'in_progress' },
-  { content: 'Verify the checklist', status: 'pending' },
-]
+const strip = text => text.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?/g, '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replaceAll('\u00a0', ' ')
+// More than the old 10-row card fold and 3-row strip cap: every task, including
+// completed work in its written position, must reach the real terminal frames.
+const todos = Array.from({ length: 12 }, (_, index) => ({
+  content: index === 3 ? 'Run targeted cargo tests' : index === 11 ? 'Verify the checklist' : 'Step ' + String(index + 1) + ' of the checklist',
+  status: index < 3 ? 'completed' : index === 3 ? 'in_progress' : 'pending',
+}))
 const calls = [
   { name: 'todo_write', args: { todos } },
   // A queued-only list must keep the strip: it is the plan, not just the task
@@ -115,21 +114,38 @@ async function run(fullscreen, width, theme) {
     const records = frames(), rows = records.flatMap(frame => frame.rawLines), plain = rows.map(strip)
     const accent = text => '\x1b[' + (theme === 'light' ? '38;5;25' : '38;5;117') + 'm' + text + '\x1b[39m'
     const progress = text => '\x1b[2m' + text + '\x1b[22m'
-    assert.ok(rows.some(row => row.includes(accent('Todo write') + ' ' + progress('3/5 steps'))), 'heading must carry the progress and action accent')
-    assert.ok(rows.some(row => row.includes('\x1b[32m√ \x1b[39m') && strip(row).includes('√ Inspect runtime and config wiring')), 'completed rows must use the success marker')
+    assert.ok(rows.some(row => row.includes(accent('Todo write') + ' ' + progress('3/12 steps'))), 'heading must carry the progress and action accent')
+    assert.ok(rows.some(row => row.includes('\x1b[32m√ \x1b[39m') && strip(row).includes('√ Step 1 of the checklist')), 'completed rows must use the success marker')
     assert.ok(rows.some(row => row.includes('\x1b[33m● \x1b[39m\x1b[1m\x1b[33mRun targeted cargo tests\x1b[39m\x1b[22m')), 'the active task must be bold and warning-coloured')
     assert.ok(plain.some(row => row.includes('○ Verify the checklist')), 'pending rows must keep the checklist position')
+    // Every task of the long list is rendered by default: no fold row, no details footer.
+    // pi-tui pads shorter rows with no-break spaces; trimEnd removes them after stripping ANSI.
+    const cardPattern = todos.map((todo, index) => ((index === 0 ? '  └ ' : '    ') + (todo.status === 'completed' ? '√ ' : todo.status === 'in_progress' ? '● ' : '○ ') + todo.content).trimEnd())
+    const fullCard = records.find(frame => {
+      const lines = frame.rawLines.map(strip).map(line => line.trimEnd())
+      const start = lines.indexOf('• Todo write 3/12 steps')
+      return start >= 0 && JSON.stringify(lines.slice(start + 1, start + 13)) === JSON.stringify(cardPattern)
+    })
+    assert.ok(fullCard !== undefined, 'the transcript card must render all 12 tasks without manual expansion')
+    const cardLines = fullCard.rawLines.map(strip).map(line => line.trimEnd())
+    assert.ok(!plain.some(row => row.includes('more step')), 'the todo card must not fold rows into a count')
+    const cardIndex = cardLines.indexOf('• Todo write 3/12 steps')
+    assert.ok(!cardLines.slice(cardIndex, cardIndex + 13).some(line => line.includes('Show details') || line.includes('ctrl+o')), 'a successful checklist must not ask for manual expansion')
     assert.ok(plain.some(row => row.includes('• Todo write 0 steps · cleared')), 'clearing the list must stay explicit')
-    // The fixed strip above the prompt shows only while a task is in progress.
-    const pinned = records.find(frame => frame.rawLines.map(strip).some(line => line.trimEnd() === '• Todo 3/5 steps'))
+    // The fixed strip above the prompt shows only while a task is in progress, in full written order.
+    const pinned = records.find(frame => frame.rawLines.map(strip).some(line => line.trimEnd() === '• Todo 3/12 steps'))
     assert.ok(pinned !== undefined, 'the fixed strip must show progress while a task is in progress')
     const pinnedRows = pinned.rawLines.map(strip).map(line => line.trimEnd())
-    const stripIndex = pinnedRows.indexOf('• Todo 3/5 steps')
+    const stripIndex = pinnedRows.indexOf('• Todo 3/12 steps')
     const prompt = pinnedRows.findIndex(line => line.includes('› Ask DeepSeek Harness'))
     const active = pinnedRows.indexOf('  ● Run targeted cargo tests')
     assert.ok(stripIndex >= 0 && active > stripIndex && prompt > active, 'the strip must sit above the input with the active task')
+    const stripPattern = todos.map(todo => '  ' + (todo.status === 'completed' ? '√ ' : todo.status === 'in_progress' ? '● ' : '○ ') + todo.content)
+    // The full checklist rows above already prove every task text fits at this width.
+    assert.equal(JSON.stringify(pinnedRows.slice(stripIndex + 1, stripIndex + 13)), JSON.stringify(stripPattern), 'the fixed strip must render every task in written order')
+    assert.ok(!pinnedRows.slice(stripIndex, stripIndex + 13).some(line => line.includes('more step') || line.includes('Show details')), 'the fixed strip must not fold rows or ask for manual expansion')
     const finalRows = records.at(-1).rawLines.map(strip).map(line => line.trimEnd())
-    assert.ok(!finalRows.includes('• Todo 3/5 steps'), 'the strip must hide once no task is in progress')
+    assert.ok(!finalRows.includes('• Todo 3/12 steps'), 'the strip must hide once no task is in progress')
     // A list with nothing started still describes the running turn.
     const queued = records.find(frame => {
       const lines = frame.rawLines.map(strip).map(line => line.trimEnd())
@@ -163,7 +179,7 @@ async function run(fullscreen, width, theme) {
     child.stdin.write('\x04')
     const [code, signal] = await closed
     assert.equal(code, 0); assert.equal(signal, null)
-    console.log(label, 'PASS: checklist heading, strip above the prompt, completed count lingers then hides, receipt clears the strip, markers, cleared list, no duplicated result, bounded frames')
+    console.log(label, 'PASS: complete checklist and strip in written order, completed count lingers then hides, receipt clears the strip, markers, cleared list, no duplicated result, bounded frames')
   } catch (error) {
     console.error(label, 'stdout', strip(out).slice(-5000), 'stderr', err.slice(-2000))
     throw error

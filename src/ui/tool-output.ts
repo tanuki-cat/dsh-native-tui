@@ -1,6 +1,7 @@
 import { Text, stripTerminalSequences, type Component } from '@earendil-works/pi-tui'
 import type { Palette } from './theme.js'
 import { highlightCode } from './code-preview.js'
+import { PreviewCache, paletteCacheTag } from './preview-cache.js'
 
 const escaped = (character: string): string => '\\x' + character.charCodeAt(0).toString(16).padStart(2, '0')
 
@@ -30,6 +31,9 @@ export function toolLabel(text: string, maxChars = 160, keep: 'start' | 'end' = 
  * can actually appear is highlighted and the rest stays dim.
  */
 const COLLAPSED_HIGHLIGHT_CHARS = 8192
+
+/** Highlighted characters an expanded preview may synchronously color; the rest dims. */
+const EXPANDED_HIGHLIGHT_CHARS = 32768
 
 /** Clamp an offset so it can never split a surrogate pair. */
 export function safeCut(text: string, at: number): number {
@@ -160,6 +164,10 @@ function highlightWindow(
   keep: 'start' | 'end',
   expanded: boolean,
 ): string {
+  if (expanded && text.length > EXPANDED_HIGHLIGHT_CHARS) {
+    const cut = safeCut(text, EXPANDED_HIGHLIGHT_CHARS)
+    return highlightCode(text.slice(0, cut), language, palette) + palette.dim(text.slice(cut))
+  }
   if (expanded || text.length <= COLLAPSED_HIGHLIGHT_CHARS) return highlightCode(text, language, palette)
   const cut = safeCut(text, keep === 'end' ? text.length - COLLAPSED_HIGHLIGHT_CHARS : COLLAPSED_HIGHLIGHT_CHARS)
   return keep === 'end'
@@ -167,27 +175,49 @@ function highlightWindow(
     : highlightCode(text.slice(0, cut), language, palette) + palette.dim(text.slice(cut))
 }
 
+interface PreparedToolOutput {
+  readonly text: Text
+  readonly omitted: number
+}
+
+/** Same body and settings usually recur while a tool card is rebuilt for streaming. */
+const outputCache = new PreviewCache<PreparedToolOutput>(48)
+
+/** Drop cached styled output (called when the palette changes). */
+export function clearToolOutputCache(): void { outputCache.clear() }
+
 /** A bounded visual-line preview; shell results keep their diagnostic tail. */
 export class ToolOutput implements Component {
   private readonly text: Text
   private readonly omitted: number
   constructor(raw: string, private readonly palette: Palette, private readonly expanded: boolean,
     private readonly limit = 10, private readonly keep: 'start' | 'end' = 'start', error = false, language?: string) {
-    const budget = 65536
-    const measured = measureLiteral(raw)
-    // Normalize only the window the preview can show; a multi-megabyte body is
-    // never copied whole just to choose the first/last 64 KiB of it.
-    const normalized = measured.trimmedLength <= budget
-      ? literalToolText(stripTerminalSequences(raw)).trimEnd()
-      : boundedLiteral(raw, budget, keep)
-    const bounded = normalized.length <= budget ? normalized
-      : keep === 'end'
-        ? normalized.slice(safeTailStart(normalized, normalized.length - budget))
-        : normalized.slice(0, safeCut(normalized, budget))
-    this.omitted = Math.max(0, measured.trimmedLength - bounded.length)
-    this.text = new Text(error
-      ? palette.error(bounded)
-      : language === undefined ? palette.dim(bounded) : highlightWindow(bounded, language, palette, keep, expanded), 0, 0)
+    const key = paletteCacheTag(palette) + '\0' + (language ?? '') + '\0' + String(expanded)
+      + '\0' + String(limit) + '\0' + keep + '\0' + String(error) + '\0' + raw
+    let prepared = outputCache.get(key)
+    if (prepared === undefined) {
+      const budget = 65536
+      const measured = measureLiteral(raw)
+      // Normalize only the window the preview can show; a multi-megabyte body is
+      // never copied whole just to choose the first/last 64 KiB of it.
+      const normalized = measured.trimmedLength <= budget
+        ? literalToolText(stripTerminalSequences(raw)).trimEnd()
+        : boundedLiteral(raw, budget, keep)
+      const bounded = normalized.length <= budget ? normalized
+        : keep === 'end'
+          ? normalized.slice(safeTailStart(normalized, normalized.length - budget))
+          : normalized.slice(0, safeCut(normalized, budget))
+      const omitted = Math.max(0, measured.trimmedLength - bounded.length)
+      prepared = {
+        omitted,
+        text: new Text(error
+          ? palette.error(bounded)
+          : language === undefined ? palette.dim(bounded) : highlightWindow(bounded, language, palette, keep, expanded), 0, 0),
+      }
+      outputCache.set(key, prepared)
+    }
+    this.omitted = prepared.omitted
+    this.text = prepared.text
   }
 
   render(width: number): string[] {

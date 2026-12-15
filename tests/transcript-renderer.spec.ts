@@ -3,7 +3,7 @@ import { Spacer } from '@earendil-works/pi-tui'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import { Rule } from '../src/ui/rule.js'
 import { createPalette, markdownTheme } from '../src/ui/theme.js'
-import { streamingRowKey, type TranscriptBlock, type TranscriptEntry } from '../src/ui/transcript.js'
+import { createTranscriptReducer, streamingRowKey, type TranscriptBlock, type TranscriptEntry } from '../src/ui/transcript.js'
 import { renderTranscriptBlock } from '../src/ui/transcript-render.js'
 import { sameTranscriptBlock, TranscriptRenderer } from '../src/ui/transcript-renderer.js'
 import { waitingText } from '../src/ui/waiting.js'
@@ -545,6 +545,35 @@ describe('TranscriptRenderer component reuse', () => {
     expect(renderer.contentChanged).toBe(false)
   })
 
+  it('keeps the reducer version stable for no-op appends and bumps it on a change', () => {
+    const reducer = createTranscriptReducer(options)
+    const entries: TranscriptEntry[] = [durable('user/message', { content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } }, 1)]
+    reducer.append(entries, 0)
+    reducer.reduce()
+    const version = reducer.version
+    reducer.append(entries, entries.length)
+    reducer.reduce()
+    expect(reducer.version).toBe(version)
+    entries.push(durable('user/message', { content: [{ type: 'text', text: 'again' }], source: { kind: 'user' } }, 2))
+    reducer.append(entries, entries.length - 1)
+    expect(reducer.version).toBeGreaterThan(version)
+    reducer.reduce()
+  })
+
+  it('detects a notice added after an unchanged fast path', () => {
+    const renderer = new TranscriptRenderer(options)
+    const entries = [user(1, 'hello')]
+    renderer.set(entries, [])
+    renderer.set(entries, [])
+    expect(renderer.contentChanged).toBe(false)
+    const notice: TranscriptBlock = { kind: 'notice', tone: 'info', text: 'NOTICE_AFTER_CACHE', seq: 2 }
+    renderer.set(entries, [notice])
+    expect(renderer.contentChanged).toBe(true)
+    expect(renderer.container.render(80).join('\n')).toContain('NOTICE_AFTER_CACHE')
+    renderer.set(entries, [notice])
+    expect(renderer.contentChanged).toBe(false)
+  })
+
   it('reports a rebuild that painted new streamed text as changed', () => {
     const renderer = new TranscriptRenderer(options)
     const entries = [liveChunk(1, 1, 1, { type: 'text-delta', text: 'hello' })]
@@ -695,5 +724,50 @@ describe('saturated parallel tool calls', () => {
     expect(rows).not.toContain('• Tool')
     expect(rows).not.toContain('LATE_DONE_A')
     expect(rows).toContain('printf B')
+  })
+})
+
+describe('per-card expansion over the global Ctrl+O switch', () => {
+  const click = { type: 'click', button: 'left', x: 1, y: 0, screenX: 1, screenY: 0, width: 100, height: 1, shift: false, alt: false, ctrl: false } as const
+  const card = (callId: string, seq: number): TranscriptBlock => ({
+    kind: 'tool', callId, name: 'bash', args: JSON.stringify({ command: 'printf ' + callId }), pending: false,
+    result: 'OUT_' + callId, seq,
+  })
+  const details = (output: string): { hide: number; show: number } => ({
+    hide: output.match(/Hide details/gu)?.length ?? 0,
+    show: output.match(/Show details/gu)?.length ?? 0,
+  })
+
+  it('keeps a clicked card local through global toggles and follows the global switch otherwise', () => {
+    const renderer = new TranscriptRenderer(options)
+    renderer.setNotices([card('a', 1), card('b', 2)])
+    const output = (): string => renderer.container.render(120).join('\n')
+    expect(details(output())).toEqual({ hide: 0, show: 2 })
+    renderer.container.children[0]!.handleMouse!(click)
+    expect(details(output())).toEqual({ hide: 1, show: 1 })
+    renderer.toggleToolPreviews()
+    expect(details(output())).toEqual({ hide: 2, show: 0 })
+    renderer.toggleToolPreviews()
+    expect(details(output())).toEqual({ hide: 1, show: 1 })
+    expect(renderer.container.children[0]!.render(120).join('\n')).toContain('Hide details')
+    renderer.toggleToolPreviews()
+    expect(details(output())).toEqual({ hide: 2, show: 0 })
+    // Clicking the other card records the opposite local state.
+    renderer.container.children[2]!.handleMouse!(click)
+    expect(details(output())).toEqual({ hide: 1, show: 1 })
+    renderer.toggleToolPreviews()
+    expect(details(output())).toEqual({ hide: 1, show: 1 })
+    expect(renderer.container.children[2]!.render(120).join('\n')).toContain('Show details')
+  })
+
+  it('carries the local state across a palette refresh before and after toggles', () => {
+    const renderer = new TranscriptRenderer(options)
+    renderer.setNotices([card('a', 1), card('b', 2)])
+    renderer.container.children[0]!.handleMouse!(click)
+    renderer.toggleToolPreviews()
+    renderer.toggleToolPreviews()
+    renderer.refreshPalette()
+    const refreshed = renderer.container.render(120).join('\n')
+    expect(details(refreshed)).toEqual({ hide: 1, show: 1 })
   })
 })

@@ -91,17 +91,39 @@ describe('todo checklist card', () => {
     expect(live.render(100).join('\n')).toContain(palette.warning('• '))
   })
 
-  it('folds a long list behind one row and expands every task', () => {
+  it('renders every task by default without a fold row or a details footer', () => {
     const many = Array.from({ length: 12 }, (_, index) => ({ content: 'Task ' + index, status: index === 11 ? 'pending' : 'completed' }))
-    const collapsed = plain(render(tool({ args: argsFor(many) })))
-    expect(collapsed).toContain('• Todo write 11/12 steps')
-    expect(collapsed).toContain('  … 2 more steps')
-    expect(collapsed).toContain('Show details · ctrl+o')
-    expect(collapsed).toContain('Task 9')
-    expect(collapsed).not.toContain('Task 11')
-    const expanded = plain(render(tool({ args: argsFor(many) }), 100, true))
-    expect(expanded).toContain('Task 11')
-    expect(expanded).not.toContain('more steps')
+    const collapsed = rows(tool({ args: argsFor(many) }))
+    expect(collapsed).toHaveLength(13)
+    expect(collapsed[0]).toBe('• Todo write 11/12 steps')
+    expect(collapsed.slice(1)).toEqual(many.map((task, index) => (index === 0 ? '  └ ' : '    ') + (index === 11 ? '○ ' : '√ ') + task.content))
+    expect(collapsed.join('\n')).not.toContain('more steps')
+    expect(collapsed.join('\n')).not.toContain('preview limit')
+    expect(collapsed.join('\n')).not.toContain('Show details')
+    expect(render(tool({ args: argsFor(many) }))).toEqual(render(tool({ args: argsFor(many) }), 100, true))
+  })
+
+  it('renders long lists past the old expanded cap with completed items kept in written order', () => {
+    const many = Array.from({ length: 251 }, (_, index) => ({ content: 'Task ' + index, status: index % 3 === 0 ? 'completed' : index === 247 ? 'in_progress' : 'pending' }))
+    const collapsed = rows(tool({ args: argsFor(many) }))
+    expect(collapsed).toHaveLength(252)
+    expect(collapsed[0]).toBe('• Todo write 84/251 steps')
+    expect(collapsed[1]).toBe('  └ √ Task 0')
+    expect(collapsed[2]).toBe('    ○ Task 1')
+    expect(collapsed[248]).toBe('    ● Task 247')
+    expect(collapsed[250]).toBe('    √ Task 249')
+    expect(collapsed[251]).toBe('    ○ Task 250')
+    expect(collapsed.join('\n')).not.toContain('more steps')
+    expect(collapsed.join('\n')).not.toContain('preview limit')
+    expect(plain(render(tool({ args: argsFor(many) }), 100, true))).toBe(collapsed.join('\n'))
+  })
+
+  it('does not shorten a task to a character cap before fitting it to the width', () => {
+    const long = '步骤'.repeat(300) + 'END'
+    const wide = rows(tool({ args: argsFor([{ content: long, status: 'pending' }]) }), 2000)
+    expect(wide[1]).toBe('  └ ○ ' + long)
+    expect(wide.join('\n')).not.toContain('…')
+    expect(wide.join('\n')).not.toContain('more steps')
   })
 
   it('falls back to the generic argument preview for a snapshot it cannot trust', () => {

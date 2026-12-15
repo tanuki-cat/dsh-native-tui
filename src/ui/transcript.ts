@@ -426,6 +426,8 @@ export function reduceTranscriptWindow(
 /** Stateful event fold. Append immutable entries once; project as often as the UI paints. */
 export function createTranscriptReducer(options: TranscriptOptions) {
   const blocks: TranscriptBlock[] = []
+  /** Bumped whenever the reduced block list can differ from a previous reduce(). */
+  let version = 0
   /** Entry index that created each block, parallel to `blocks`; every event appends at most one. */
   const sources: number[] = []
   const liveByStep = new Map<string, number>()
@@ -500,6 +502,7 @@ export function createTranscriptReducer(options: TranscriptOptions) {
     if (sources.length < blocks.length) return
     const drop = compactTranscriptBlocks(blocks, sources, finalPrefix, options.maxEntries)
     if (drop === 0) return
+    version += 1
     finalPrefix -= drop
     shiftIndexKeys(assistants, drop)
     shiftIndexValues(liveByStep, drop)
@@ -958,6 +961,7 @@ export function createTranscriptReducer(options: TranscriptOptions) {
     advanceFinalPrefix()
     compact()
     capToolMemory()
+    if (entries.length > offset) version += 1
   }
 
   const reduce = (): TranscriptReduction => {
@@ -983,6 +987,10 @@ export function createTranscriptReducer(options: TranscriptOptions) {
   return {
     append,
     reduce,
+    /** Monotonic change marker for the reduced blocks (used to skip full comparisons). */
+    get version(): number {
+      return version
+    },
     /** @internal Materialized block count, so a test can prove cold append stays bounded. */
     get blockCount(): number {
       return blocks.length

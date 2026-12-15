@@ -625,3 +625,22 @@ docs/design-task-feature-dsh-native-tui-host-native.md
 - 修复：新增 `src/runtime/todo-reminder.ts` 的 `installTodoReminderFallback(ctx)` 并在插件装载时注册；按 `session/event` 记录未完成清单与未更新 `assistant/message` 数，在 `agent/pre-step` 的 `next()` 之后只有当 Host 已启用 reminder、本步还没有 reminder、`ctx.get('tools').get('todo_write', agent)` 为 undefined 且达到 8 个未更新 step 时，追加与 Host 同 source/form/sections 的 `todo-reminder` snapshot。Host 直接看得到 `todo_write` 或已加提醒时原样返回，不重复。
 - 验证：`pnpm check` 通过（154 个测试文件 / 2,267 项测试、typecheck、build）；新增 `tests/todo-reminder.spec.ts` 8 项；`node scripts/fake-tty-todo-reminder.mjs` 扩展到 standard + ptc 两预设均 PASS，逐帧断言只有一条 `◇ context · todo-reminder`；`node scripts/fake-tty-todo-list.mjs` 四配置 PASS。
 - 方案：[待办清单卡片渲染](design-task-optimize-todo-list-rendering.md)。
+
+## 2026-12-15 · 渲染、性能与功能问题只读审查
+
+- 基于 `main` @ `72ae32b` 与当前工作区待办完整列表改动，只读审查渲染链路、终端布局、流式性能与运行时适配器，记录 10 项问题（高 3、中 4、低/改进 3）及实测证据与建议；审查未修改源码，记录的问题均待处理。
+- 高优先级：全屏完整待办条挤出输入/状态栏（H1）；长段落/未闭合围栏流式 Markdown 每帧成本线性上升（H2）；单卡点击展开被 `Ctrl+O` 与主题刷新覆盖（H3）。中优先级：待办条每次渲染重建全部行、`AssistantStream` 长文本二次复杂度、工具输出同步高亮与重排、dock 缺少整体高度预算。
+- 详细问题、复现数据、验收点与处理顺序：[渲染、性能与功能问题审查记录](design-task-review-rendering-performance-todo.md)。
+
+## 2026-12-15 · Todo 默认渲染完整列表
+
+- `src/ui/todo-card.ts`：移除待办卡片 10 条折叠、200 条展开上限与 1000 字符行截断；共享 `todoRow()` 按状态渲染每一行，默认按写入顺序显示全部任务并保留完成项，成功卡片不再显示 `Show details · ctrl+o`，失败/中断仍保留详情入口。
+- `src/ui/todo-panel.ts`：固定条移除最多 3 条与 `… N more steps` 折叠，不再丢弃已完成项；回合运行期间按写入顺序完整显示三态任务，全完成 2 秒停留保留全部勾选行，回合结束/切换会话/清空仍隐藏。
+- 验证：`pnpm check` 通过（154 个测试文件 / 2,275 项测试、typecheck、build）；`tests/todo-card.spec.ts`、`tests/todo-panel.spec.ts` 覆盖完整列表、完成项原位与长文本；`node scripts/fake-tty-todo-list.mjs` 四配置 PASS（真实帧断言 12 条全部渲染），`node scripts/fake-tty-todo-reminder.mjs` standard + ptc PASS。
+- 方案：[待办清单卡片渲染](design-task-optimize-todo-list-rendering.md)。
+
+## 2026-12-15 · 渲染、性能与功能审查修复
+
+- 修复审查记录全部 10 项：H1/M4/L1 新增 `fullscreen-dock.ts` 的高度预算与可滚动 Goal/Todo 视口（溢出提示、滚轮、`Alt+↑/↓`，VStack 显式 minSize/shrink/grow）；H2 `StreamMarkdown` 未闭合围栏逐行冻结与长段落有界增量渲染；H3/L2 单卡 `localOverride` 与全局 `Ctrl+O`/主题刷新分离；M1 `TodoPanel` 渲染缓存；M2 `AssistantStream` 分片惰性 join；M3 `ToolOutput`/`SourcePreview` 预览缓存与 pending 纯文本→settle 高亮；L3 reducer `version` 与无变化帧快路径。main-screen 对屏外纯颜色变化保持旧行，避免高亮 settle 触发全重绘。
+- 验证：`pnpm check` 通过（155 文件 / 2,296 项测试）；`node scripts/fake-tty-todo-list.mjs` 四配置 PASS；`node scripts/fake-tty-todo-reminder.mjs` standard + ptc PASS；`tsx scripts/bench-transcript.ts` 的 I/J 段（64,800 字符单段落约 0.25ms、34,269 字符未闭合围栏约 0.04ms last-40 中位）通过。新增 `tests/fullscreen-dock.spec.ts` 等回归。
+- 方案与修复记录：[渲染、性能与功能问题审查记录](design-task-review-rendering-performance-todo.md)。

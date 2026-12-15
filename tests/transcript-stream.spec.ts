@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import { AssistantMessage } from '../src/ui/assistant-message.js'
+import { AssistantStream } from '../src/ui/transcript-stream.js'
 import { clipGraphemes } from '../src/ui/grapheme-preview.js'
 import { TranscriptRenderer } from '../src/ui/transcript-renderer.js'
 import { createTranscriptReducer, type TranscriptEntry } from '../src/ui/transcript.js'
@@ -267,5 +268,37 @@ describe('reasoning display normalization', () => {
       kind: 'assistant', text: 'answer', reasoning: '<signature>abc</signature>thought', live: false,
     }, { ...options, thinkingDisplay: 'hidden' as const })
     expect(component.render(80).join('\n')).not.toContain('thinking')
+  })
+})
+
+describe('AssistantStream chunk accumulation', () => {
+  it('joins received deltas lazily and reuses the cached projection while clean', () => {
+    const stream = new AssistantStream('k', options)
+    for (let index = 0; index < 200; index += 1) {
+      stream.append({ type: 'text-delta', index: 0, text: 'chunk-' + String(index) + ' ' } as never)
+    }
+    const first = stream.project()
+    expect(first.kind).toBe('assistant')
+    if (first.kind !== 'assistant') throw new Error('expected an assistant block')
+    expect(first.text).toBe(Array.from({ length: 200 }, (_, index) => 'chunk-' + String(index) + ' ').join(''))
+    expect(stream.project()).toBe(first)
+    stream.append({ type: 'text-delta', index: 0, text: 'tail' } as never)
+    const next = stream.project()
+    if (next.kind !== 'assistant') throw new Error('expected an assistant block')
+    expect(next).not.toBe(first)
+    expect(next.text).toBe(first.text + 'tail')
+  })
+
+  it('keeps block-end text when it is longer and preserves provider part order', () => {
+    const stream = new AssistantStream('k', options)
+    stream.append({ type: 'text-delta', index: 0, text: 'A' } as never)
+    stream.append({ type: 'reasoning-delta', index: 1, text: 'THOUGHT' } as never)
+    stream.append({ type: 'block-end', index: 0, block: { type: 'text', text: 'A-COMPLETE' } } as never)
+    stream.append({ type: 'block-end', index: 0, block: { type: 'text', text: 'A' } } as never)
+    const block = stream.project()
+    if (block.kind !== 'assistant') throw new Error('expected an assistant block')
+    expect(block.content?.map(part => part.type)).toEqual(['text', 'reasoning'])
+    expect(block.text).toBe('A-COMPLETE')
+    expect(block.reasoning).toBe('THOUGHT')
   })
 })
