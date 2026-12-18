@@ -19,6 +19,7 @@ import { isCodeExecutionTool, renderTranscriptBlock } from './transcript-render.
 import { EditGroupCard, groupEdits, type DisplayBlock } from './edit-group.js'
 import { clearSourcePreviewCache } from './source-preview.js'
 import { clearToolOutputCache } from './tool-output.js'
+import { HIDDEN_TRANSCRIPT_NOTICE } from './transcript-window.js'
 
 function renderDisplayBlock(block: DisplayBlock, options: TranscriptOptions): Component {
   return block.kind === 'edits' ? new EditGroupCard(block.tools, options) : renderTranscriptBlock(block, options)
@@ -218,6 +219,8 @@ export class TranscriptRenderer {
   private reducedEntries: TranscriptEntry[] = []
   private liveStart: number | undefined
   private entryWindow: readonly TranscriptEntry[] | undefined
+  /** Whether a previous batched trim hid rows, so the notice survives an entries slice. */
+  private historyHidden = false
   /**
    * Spacing is stateless, so one instance serves every block. Reusing it
    * keeps a saturated rebuild from allocating thousands of components per
@@ -353,6 +356,8 @@ export class TranscriptRenderer {
   clear(): void {
     this.entries = []
     this.extra = []
+    clearSourcePreviewCache()
+    clearToolOutputCache()
     this.options.toolMemory?.settled.clear()
     this.options.toolMemory?.pruned.clear()
     this.options.toolMemory?.prunedSeqs.clear()
@@ -360,6 +365,7 @@ export class TranscriptRenderer {
     this.options.toolMemory?.knownCalls.clear()
     this.cached.clear()
     this.localOverrides.clear()
+    this.historyHidden = false
     this.resetReduction()
     this.paintedBlocks = undefined
     this.changed = false
@@ -466,6 +472,11 @@ export class TranscriptRenderer {
       blocks.push(block)
     }
     blocks.push(...pending, ...trailing)
+    const hasHiddenNotice = blocks.some(block => block.kind === 'notice' && block.text === HIDDEN_TRANSCRIPT_NOTICE)
+    if (hasHiddenNotice) this.historyHidden = true
+    else if (this.historyHidden) {
+      blocks.unshift({ kind: 'notice', tone: 'info', text: HIDDEN_TRANSCRIPT_NOTICE })
+    }
     const previous = this.paintedBlocks
     const cold = previous === undefined
     const reducerUnchanged = previous !== undefined

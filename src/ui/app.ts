@@ -33,7 +33,7 @@ import { openTuiSettings, showHostSettings } from './commands/settings.js'
 import { errorMessage } from './commands/shared.js'
 import { subscribeSessionEvents } from './session-events.js'
 import { streamingRowKey, type TranscriptBlock, type TranscriptEntry } from './transcript.js'
-import type { WaitRetry } from './waiting.js'
+import type { TurnStatusSnapshot, WaitRetry } from './waiting.js'
 import { holdProcessWarnings, type WarningGuard } from './warnings.js'
 import { consoleTone, holdConsoleOutput, type ConsoleGuard } from './console-guard.js'
 import { wireImageInput } from './image-input.js'
@@ -449,6 +449,7 @@ export async function startTerminalApp(
     // The leaving Session must not leave its plan above the next prompt.
     todoPanel.setTodos(undefined)
     goalPanel.setGoal(undefined)
+    dock?.reset()
   }
 
   /** Cancellation binding one Host interaction to the terminal and the Session on screen. */
@@ -510,6 +511,8 @@ export async function startTerminalApp(
     if (switching || shutdown.disposed) return
     switching = true
     editor.disableSubmit = true
+    let rollbackWait: TurnStatusSnapshot | undefined
+    let rollbackWorking = false
     try {
       const result = await handOverSession<HostSession>({
         current: active,
@@ -522,6 +525,8 @@ export async function startTerminalApp(
           // The Session leaving the screen owns its draft, subscriptions and
           // dialogs; stop them before its Agent is released.
           drafts.save(active.agent.session, { text: editor.getExpandedText(), attachments: pendingAttachments }, summaryCwd(), selectedPreset)
+          rollbackWait = frames.captureTurnStatus()
+          rollbackWorking = working
           disposeInteractions()
           clearSubscriptions()
           // A settled turn or blocking dialog belongs to the Session leaving.
@@ -532,8 +537,12 @@ export async function startTerminalApp(
         attach: () => {
           // The old Session still owns the screen: restore what a failed
           // handover detached instead of leaving the terminal disconnected.
+          working = rollbackWorking
           registerInteractions()
           subscribeActive()
+          if (rollbackWait !== undefined) frames.restoreTurnStatus(rollbackWait)
+          syncTodo()
+          tui.requestRender()
         },
         adopt: opened => {
           active = opened
@@ -552,6 +561,7 @@ export async function startTerminalApp(
           frames.reset()
           tui.setFocus(editor)
           modelSelection = bindModelSelection(active.agent)
+          contextBudgets.dispose()
           contextBudgets = new ContextModelBudgets()
           registerInteractions()
           subscribeActive()
@@ -750,6 +760,7 @@ export async function startTerminalApp(
     editor.cancelPendingInput()
     interactionAbort.abort(new Error('native-tui: terminal disposed'))
     sessionScope.abort(new Error('native-tui: terminal disposed'))
+    contextBudgets.dispose()
     disposeInteractions()
     clearSubscriptions()
     process.off('SIGTERM', onSignal)
@@ -833,7 +844,7 @@ export async function startTerminalApp(
 
   const handleGlobalInput = (data: string): { consume: true } | undefined => {
     if (dock !== undefined && !isKeyRelease(data) && (matchesKey(data, 'alt+up') || matchesKey(data, 'alt+down'))) {
-      if (dock.hasOverflow) {
+      if (dock.hasOverflow && !tui.hasOverlay() && !switching && !editor.isProcessingPaste) {
         dock.scrollBy(matchesKey(data, 'alt+up') ? -1 : 1)
         return { consume: true }
       }

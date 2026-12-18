@@ -1,7 +1,7 @@
 import { Text, stripTerminalSequences, type Component } from '@earendil-works/pi-tui'
 import type { Palette } from './theme.js'
 import { highlightCode } from './code-preview.js'
-import { PreviewCache, paletteCacheTag } from './preview-cache.js'
+import { cacheKey, PreviewCache, paletteCacheTag } from './preview-cache.js'
 
 const escaped = (character: string): string => '\\x' + character.charCodeAt(0).toString(16).padStart(2, '0')
 
@@ -192,8 +192,7 @@ export class ToolOutput implements Component {
   private readonly omitted: number
   constructor(raw: string, private readonly palette: Palette, private readonly expanded: boolean,
     private readonly limit = 10, private readonly keep: 'start' | 'end' = 'start', error = false, language?: string) {
-    const key = paletteCacheTag(palette) + '\0' + (language ?? '') + '\0' + String(expanded)
-      + '\0' + String(limit) + '\0' + keep + '\0' + String(error) + '\0' + raw
+    const key = cacheKey(paletteCacheTag(palette), language ?? '', expanded, limit, keep, error, raw)
     let prepared = outputCache.get(key)
     if (prepared === undefined) {
       const budget = 65536

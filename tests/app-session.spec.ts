@@ -117,6 +117,19 @@ describe('session handover', () => {
     expect(h.adopt).not.toHaveBeenCalled()
   })
 
+  it('does not re-attach after a failing release when the application was disposed', async () => {
+    let disposed = false
+    const failure = new Error('host refused to close')
+    const h = handover({
+      aborted: () => disposed,
+      release: async () => { disposed = true; throw failure },
+    })
+    const result = await handOverSession(h.options)
+    expect(result).toMatchObject({ status: 'aborted', unopened: { id: 'next' } })
+    expect(h.attach).not.toHaveBeenCalled()
+    expect(h.adopt).not.toHaveBeenCalled()
+  })
+
   it('leaves a same-session open untouched', async () => {
     const current: FakeSession = { id: 'current' }
     const h = handover({ current, open: async () => current })

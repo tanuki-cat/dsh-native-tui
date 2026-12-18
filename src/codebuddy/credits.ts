@@ -14,6 +14,8 @@ import { redact } from './errors.js'
 import type { CodeBuddyProfile } from './profiles.js'
 
 const MAX_CREDITS_BODY_BYTES = 1024 * 1024
+/** Per-request ceiling for quota and check-in calls. */
+const METER_REQUEST_TIMEOUT_MS = 30_000
 
 /**
  * A package whose billing cycle ends more than this long before the resource
@@ -141,13 +143,15 @@ async function postMeter(
   signal: AbortSignal,
 ): Promise<Response> {
   let response: Response | undefined
+  const timeout = AbortSignal.timeout(METER_REQUEST_TIMEOUT_MS)
+  const requestSignal = AbortSignal.any([signal, timeout])
   for (const [index, url] of urls.entries()) {
     response = await fetch(url, {
       method: 'POST',
       headers: profile.headers(access, { 'Content-Type': 'application/json' }),
       body: '{}',
       redirect: 'error',
-      signal,
+      signal: requestSignal,
     })
     if (index < urls.length - 1 && (response.status === 404 || response.status === 405)) {
       await response.body?.cancel().catch(() => undefined)
@@ -182,7 +186,9 @@ export async function fetchQuota(
   catch (error) {
     return { ok: false, error: transportError(profile, error, signal) }
   }
-  const body = await readBody(response)
+  let body: unknown
+  try { body = await readBody(response) }
+  catch (error) { return { ok: false, error: transportError(profile, error, signal) } }
   if (!response.ok) {
     const detail = messageOf(body)
     return { ok: false, error: 'HTTP ' + String(response.status) + (detail === undefined ? '' : ' — ' + detail) }
@@ -219,7 +225,9 @@ export async function checkIn(
   catch (error) {
     return { status: 'failed', error: transportError(profile, error, signal) }
   }
-  const body = await readBody(response)
+  let body: unknown
+  try { body = await readBody(response) }
+  catch (error) { return { status: 'failed', error: transportError(profile, error, signal) } }
   const code = businessCode(body)
 
   if (code === ALREADY_CHECKED_IN_CODE) return { status: 'already' }
@@ -231,9 +239,13 @@ export async function checkIn(
     const detail = messageOf(body)
     return { status: 'failed', error: 'HTTP ' + String(response.status) + hint + (detail === undefined ? '' : ' — ' + detail) }
   }
+  if (code !== 0) {
+    return { status: 'failed', error: 'unexpected response (code=' + String(code ?? '?') + ')' }
+  }
 
   const data = body !== null && typeof body === 'object' ? (body as { data?: unknown }).data : undefined
   const record = data !== null && typeof data === 'object' ? (data as Record<string, unknown>) : undefined
+  if (record === undefined) return { status: 'failed', error: 'unexpected response (missing data)' }
   const credit = Number(record?.credit)
   const streak = Number(record?.streak_days)
   return {

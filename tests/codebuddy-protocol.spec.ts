@@ -200,6 +200,8 @@ describe('codebuddy failure classification', () => {
 
   it('offers an actionable hint only when one exists', () => {
     expect(hintForGatewayError('{"code":11102,"msg":"gone"}')).toContain('/codebuddy models refresh')
+    expect(hintForGatewayError('codebuddy HTTP 400 (code 11102): gone')).toContain('/codebuddy models refresh')
+    expect(hintForGatewayError('codebuddy HTTP 400 (code 11128): refused')).toContain('non-official client')
     expect(hintForGatewayError('the model exploded')).toBeUndefined()
     expect(hintForGatewayError(undefined)).toBeUndefined()
   })
@@ -332,6 +334,11 @@ describe('codebuddy credits', () => {
   it('reports a successful claim', async () => {
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ code: 0, data: { credit: 5, streak_days: 2 } }), { status: 200 }))
     expect(await checkIn(cnProfile, 'token', NEVER)).toEqual({ status: 'checked-in', credit: 5, streakDays: 2 })
+  })
+
+  it('does not report a 200 HTML error page as a checked-in success', async () => {
+    vi.stubGlobal('fetch', async () => new Response('<html>gateway error</html>', { status: 200 }))
+    expect(await checkIn(cnProfile, 'token', NEVER)).toMatchObject({ status: 'failed' })
   })
 })
 

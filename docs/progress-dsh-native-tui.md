@@ -644,3 +644,23 @@ docs/design-task-feature-dsh-native-tui-host-native.md
 - 修复审查记录全部 10 项：H1/M4/L1 新增 `fullscreen-dock.ts` 的高度预算与可滚动 Goal/Todo 视口（溢出提示、滚轮、`Alt+↑/↓`，VStack 显式 minSize/shrink/grow）；H2 `StreamMarkdown` 未闭合围栏逐行冻结与长段落有界增量渲染；H3/L2 单卡 `localOverride` 与全局 `Ctrl+O`/主题刷新分离；M1 `TodoPanel` 渲染缓存；M2 `AssistantStream` 分片惰性 join；M3 `ToolOutput`/`SourcePreview` 预览缓存与 pending 纯文本→settle 高亮；L3 reducer `version` 与无变化帧快路径。main-screen 对屏外纯颜色变化保持旧行，避免高亮 settle 触发全重绘。
 - 验证：`pnpm check` 通过（155 文件 / 2,296 项测试）；`node scripts/fake-tty-todo-list.mjs` 四配置 PASS；`node scripts/fake-tty-todo-reminder.mjs` standard + ptc PASS；`tsx scripts/bench-transcript.ts` 的 I/J 段（64,800 字符单段落约 0.25ms、34,269 字符未闭合围栏约 0.04ms last-40 中位）通过。新增 `tests/fullscreen-dock.spec.ts` 等回归。
 - 方案与修复记录：[渲染、性能与功能问题审查记录](design-task-review-rendering-performance-todo.md)。
+
+## 2026-12-15 · 实现全量审查（第二轮）与逐项修复
+
+- 审查：基于 `8a185cb` 复核渲染/流式 Markdown、CodeBuddy/Codex 适配器、runtime、输入命令和会话生命周期；确认高 3 / 中 11 / 低 11 共 25 项问题，记录于[插件实现全量审查记录](design-task-review-plugin-implementation.md)。
+- 修复：StreamMarkdown 分块改为渲染等值校验（列表/表格/富段落不再破坏语义），增量扫描与 append 快速路径；CodeBuddy finish 绝对 grace/deadline 与 body abort、错误 body/reauthorize/auth/credits 超时；Windows nofollow 与父目录 TOCTOU；settings/provider/codex 并发快照；命令取消与精确命令提交；context budget/reminder/预览缓存/dock 回滚；其余 main-screen、hidden notice、业务码 hint、shared-refresh waiter、credits、settings 默认值/宽度、Windows 路径、git branch、metrics fallback 均已修正。
+- 验证：`pnpm check` 通过（155 文件 / 2,311 项测试，typecheck、build）；`node scripts/fake-tty-todo-list.mjs` 四配置 PASS；`node scripts/fake-tty-todo-reminder.mjs` standard + ptc PASS；`node_modules/.bin/tsx scripts/bench-transcript.ts` I/J 通过。
+- 方案：[插件实现全量审查记录](design-task-review-plugin-implementation.md)。
+
+## 2026-12-15 · Goal 轮次文案澄清
+
+- `GoalPanel` 的轮次标签由 `N/M rounds` 改为 `N/M auto-continuation rounds`，明确它是 Host 的自动续跑轮次（`roundsStarted/maxGoalRounds`，仅在 goal 来源的 `user/message` 准入时递增），不是 step 进度；README 同步说明。
+- 验证：`pnpm check` 通过（155 个测试文件 / 2,311 项测试，typecheck、build）；`node scripts/fake-tty-goal.mjs` PASS。
+
+## 2026-12-15 · Settings 引导页体验优化
+
+- `/settings` 顶部新增随暂存状态切换的引导语；搜索框设置 `search: type to filter settings` 占位；底部说明 `*` 暂存标记与 Host settings 入口。字段说明动态显示 `Using default` / `Profile override` / `Pending change: old → new` / `Pending reset: old → new (default)`，并说明 `thinkingDisplay` 与 legacy `showReasoning` 的生效关系。
+- 选项子菜单增加 hidden / compact / detailed、theme 的逐项解释；文本子菜单显示默认值、字段说明、最近 session / 可用 preset。移除固定 11 条上限，按 overlay 实际高度自适应（48 行终端能直接看到 15 条）；动态 guide / hint / description 每帧重读。
+- 修正暂存判定：重选当前 baseline（包括已有 override）不再产生幽灵 pending；reset 后重新打开子菜单保持选中 `Use default`，文本输入清空重填。Host 提供的 session / preset 提示经 `sanitizeTerminalText` 净化。
+- 验证：`pnpm check` 通过（155 个测试文件 / 2,320 项测试，typecheck、build）；`node scripts/fake-tty-settings-guided.mjs` PASS（GUIDE_COPY / SEARCH_PLACEHOLDER / PENDING_DESCRIPTION / STAGED_MARKER 均为 true）；`node scripts/fake-tty-settings-title.mjs` PASS（SAVED_NOTICE / HEADER_LIVE / PATCH_TITLE 通过，移除旧滚动指示依赖）。
+- 方案与验收：[Settings 引导页体验优化](design-task-optimize-settings-guidance.md)。

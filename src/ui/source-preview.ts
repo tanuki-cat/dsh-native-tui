@@ -1,6 +1,6 @@
 import { Text, stripTerminalSequences, truncateToWidth, wrapTextWithAnsi, type Component } from '@earendil-works/pi-tui'
 import { highlightCode } from './code-preview.js'
-import { PreviewCache, paletteCacheTag } from './preview-cache.js'
+import { cacheKey, PreviewCache, paletteCacheTag } from './preview-cache.js'
 import type { Palette } from './theme.js'
 
 interface PreparedSourcePreview {
@@ -20,7 +20,7 @@ export class SourcePreview implements Component {
   private readonly gutter: number
 
   constructor(source: string, language: string | undefined, private readonly palette: Palette) {
-    const key = paletteCacheTag(palette) + '\0' + (language ?? '') + '\0' + source
+    const key = cacheKey(paletteCacheTag(palette), language ?? '', source)
     let prepared = previewCache.get(key)
     if (prepared === undefined) {
       const lines = wrapTextWithAnsi(highlightCode(source, language, palette), Math.max(1, source.length * 2))

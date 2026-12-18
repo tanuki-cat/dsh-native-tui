@@ -40,6 +40,59 @@ const REMINDER_PREFIX = [
 ].join('\n')
 const REMINDER_SUFFIX = '</system-reminder>'
 
+/** Host default (dsh-tool-todo): one complete model-visible reminder. */
+export const MAX_REMINDER_CHARS = 16 * 1024
+
+/** Host's omission marker when the full list does not fit the reminder budget. */
+const TRUNCATION_NOTICE = '[todo items outside this excerpt omitted; rebuild or clear the list instead of guessing their contents]'
+
+/** Lowest cap that still retains the fixed guidance and truncation marker. */
+const MIN_REMINDER_CHARS = [REMINDER_PREFIX, TRUNCATION_NOTICE, REMINDER_SUFFIX].join('\n').length
+
+/**
+ * Render the Host's reminder text, including its bounded truncation order.
+ *
+ * A large todo list would otherwise be injected in full every eight steps. The
+ * Host keeps the first unfinished item (the anchor), then adjacent items, and
+ * replaces the rest with its omission marker once the character budget is full.
+ * @param todos - unfinished snapshot, in written order.
+ * @param maxChars - complete model-visible reminder ceiling.
+ * @returns the reminder text.
+ */
+export function renderReminderText(todos: readonly TodoEntry[], maxChars = MAX_REMINDER_CHARS): string {
+  const lines = todos.map((todo, index) => String(index + 1) + '. [' + todo.status + '] ' + JSON.stringify(todo.content))
+  const complete = [REMINDER_PREFIX, ...lines, REMINDER_SUFFIX].join('\n')
+  if (complete.length <= maxChars) return complete
+  const firstUnfinished = todos.findIndex(todo => todo.status !== 'completed')
+  if (firstUnfinished < 0) return complete.slice(0, Math.max(0, maxChars))
+  const before = lines.slice(0, firstUnfinished)
+  const [anchor, ...after] = lines.slice(firstUnfinished) as [string, ...string[]]
+  const kept: string[] = []
+  let chars = MIN_REMINDER_CHARS
+  const take = (line: string, prepend = false): boolean => {
+    const lineChars = ('\n' + line).length
+    if (chars + lineChars > maxChars) return false
+    if (prepend) kept.unshift(line)
+    else kept.push(line)
+    chars += lineChars
+    return true
+  }
+  if (take(anchor)) {
+    const adjacent = before.at(-1)
+    if (adjacent !== undefined) {
+      if (take(adjacent, true)) before.pop()
+      else before.length = 0
+    }
+    for (const line of after) {
+      if (!take(line)) break
+    }
+    for (const line of before.reverse()) {
+      if (!take(line, true)) break
+    }
+  }
+  return [REMINDER_PREFIX, ...kept, TRUNCATION_NOTICE, REMINDER_SUFFIX].join('\n')
+}
+
 /** Last accepted whole-list snapshot and the unchanged assistant messages after it. */
 interface ReminderState {
   readonly todos: readonly TodoEntry[]
@@ -71,11 +124,7 @@ function isReminderMessage(message: { readonly source?: unknown }): boolean {
 
 /** Build the same snapshot-form reminder the Host's todo plugin injects. */
 function reminderMessage(todos: readonly TodoEntry[]): UserMessage {
-  const text = [
-    REMINDER_PREFIX,
-    ...todos.map((todo, index) => `${index + 1}. [${todo.status}] ${JSON.stringify(todo.content)}`),
-    REMINDER_SUFFIX,
-  ].join('\n')
+  const text = renderReminderText(todos)
   return createUserMessage({
     content: [{ type: 'text', text }],
     source: {

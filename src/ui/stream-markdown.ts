@@ -17,7 +17,7 @@
  * @module dsh-native-tui/ui/stream-markdown
  */
 
-import { Markdown, type Component, type MarkdownTheme } from '@earendil-works/pi-tui'
+import { Markdown, stripTerminalSequences, wrapTextWithAnsi, type Component, type MarkdownTheme } from '@earendil-works/pi-tui'
 
 /**
  * Shortest body that is worth splitting.
@@ -47,6 +47,11 @@ const LIVE_TAIL_LIMIT = 4096
  */
 const REFERENCE_DEFINITION = /^ {0,3}\[[^\]]+\]:/u
 
+/** Whether two rendered line lists agree exactly. */
+function sameLines(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((line, index) => line === right[index])
+}
+
 interface FrozenChunk {
   text: string
   readonly component: Markdown
@@ -68,6 +73,8 @@ interface FenceState {
 interface ScanState {
   /** Offset after the last complete source line that was inspected. */
   scanned: number
+  /** Furthest offset already searched for a newline, so a long line is not rescanned on every token. */
+  probed: number
   fence: FenceState | undefined
   /** Offset after a blank line that a following block may start at. */
   pendingBlank: number | undefined
@@ -98,7 +105,7 @@ export class StreamMarkdown implements Component {
   private frozenLength = 0
   /** Render the document as one component: it defines link references. */
   private whole = false
-  private scan: ScanState = { scanned: 0, fence: undefined, pendingBlank: undefined, split: 0, definesReference: false, fenceOpening: undefined, fenceFreezable: false }
+  private scan: ScanState = { scanned: 0, probed: 0, fence: undefined, pendingBlank: undefined, split: 0, definesReference: false, fenceOpening: undefined, fenceFreezable: false }
   /** Synthetic fence opener prepended to live text after freezing inside an open fence. */
   private livePrefix = ''
   private width = -1
@@ -127,9 +134,30 @@ export class StreamMarkdown implements Component {
     this.lines = undefined
   }
 
+  /**
+   * Append a suffix the caller already knows extends the current source.
+   * Streaming callers use this to avoid an O(source length) `startsWith` scan on
+   * every token; arbitrary replacements still go through {@link setText}.
+   * @param delta - source appended after the current text.
+   */
+  append(delta: string): void {
+    if (delta === '') return
+    this.text += delta
+    this.sync()
+    this.lines = undefined
+  }
+
   render(width: number): string[] {
     if (this.lines !== undefined && this.width === width) return this.lines
+    // Width-dependent freezes below are only valid at the width they were
+    // verified for. A resize rebuilds from the full source once.
+    if (this.width !== -1 && this.width !== width) {
+      this.reset()
+      this.lines = undefined
+      this.sync()
+    }
     this.width = width
+    this.tryFreezeLongLiveBlock(width)
     const lines: string[] = []
     for (const chunk of this.frozen) {
       const rendered = chunk.component.render(width)
@@ -168,7 +196,7 @@ export class StreamMarkdown implements Component {
     this.frozenLength = 0
     this.whole = false
     this.livePrefix = ''
-    this.scan = { scanned: 0, fence: undefined, pendingBlank: undefined, split: 0, definesReference: false, fenceOpening: undefined, fenceFreezable: false }
+    this.scan = { scanned: 0, probed: 0, fence: undefined, pendingBlank: undefined, split: 0, definesReference: false, fenceOpening: undefined, fenceFreezable: false }
   }
 
   /** Extend the block scan, then move text between the frozen prefix and the live tail. */
@@ -188,7 +216,6 @@ export class StreamMarkdown implements Component {
     if (this.text.length >= SPLIT_MIN_CHARS) {
       if (this.scan.split > this.frozenLength) this.freezeTo(this.scan.split)
       if (this.scan.fence !== undefined) this.freezeOpenFence()
-      else this.freezeLongLiveBlock()
     }
     const live = this.livePrefix + this.text.slice(this.frozenLength)
     if (live !== this.liveText) {
@@ -208,10 +235,10 @@ export class StreamMarkdown implements Component {
   private trailingReference(): boolean {
     const start = this.scan.scanned
     if (start >= this.text.length) return false
-    const newline = this.text.indexOf('\n', start)
-    const end = newline === -1 ? this.text.length : newline
     // A definition lives in one line; offer enough of the line for the label.
-    return REFERENCE_DEFINITION.test(this.text.slice(start, Math.min(end, start + 512)))
+    const sample = this.text.slice(start, Math.min(this.text.length, start + 512))
+    const newline = sample.indexOf('\n')
+    return REFERENCE_DEFINITION.test(newline === -1 ? sample : sample.slice(0, newline))
   }
 
   /** Add one frozen chunk, merging only plain adjacent block chunks. */
@@ -262,30 +289,46 @@ export class StreamMarkdown implements Component {
     this.livePrefix = opening + '\n'
   }
 
-  /** Freeze a bounded prefix of a long block that never reaches a blank line. */
-  private freezeLongLiveBlock(): void {
-    const length = this.text.length - this.frozenLength
-    if (length <= LIVE_TAIL_LIMIT) return
-    const minimum = this.text.length - LIVE_TAIL_LIMIT
-    let cut = this.text.lastIndexOf('\n') + 1
-    if (cut <= minimum || cut <= this.frozenLength) {
-      cut = -1
-      for (let index = this.text.length - 1; index > minimum && index > this.frozenLength; index -= 1) {
-        const code = this.text.charCodeAt(index)
-        if (code === 0x20 || code === 0x09 || code === 0x0a) { cut = index + 1; break }
-      }
+  /**
+   * Freeze a long block only when the split is verified to be render-exact.
+   *
+   * Cutting at the nearest whitespace used to be unconditional; a table lost
+   * its header, a list its structure and a paragraph its line-fill context.
+   * A candidate is accepted only when the plain-wrapped block and the standalone
+   * prefix/suffix lines concatenate back to the exact whole-block output.
+   * @param width - the width whose layout is being verified.
+   */
+  private tryFreezeLongLiveBlock(width: number): void {
+    if (this.scan.fence !== undefined || this.livePrefix !== '') return
+    if (this.text.length - this.frozenLength <= LIVE_TAIL_LIMIT) return
+    const block = this.text.slice(this.frozenLength)
+    const whole = this.live.render(width).map(line => stripTerminalSequences(line).trimEnd())
+    // Quick path for a plain paragraph. Rich Markdown cannot be checked with
+    // the plain wrapper, so it stays one component and stays correct.
+    if (!sameLines(wrapTextWithAnsi(block, width).map(line => line.trimEnd()), whole)) return
+    let end = this.text.length - 1
+    let attempts = 0
+    while (end > this.frozenLength && attempts < 128) {
+      if (!/\s/u.test(this.text[end]!)) { end -= 1; continue }
+      const cut = end + 1
+      let start = end
+      while (start > this.frozenLength && /\s/u.test(this.text[start - 1]!)) start -= 1
+      end = start - 1
+      if (cut >= this.text.length || this.text.length - cut > LIVE_TAIL_LIMIT) continue
+      attempts += 1
+      const offset = cut - this.frozenLength
+      const prefixLines = wrapTextWithAnsi(block.slice(0, offset), width).map(line => line.trimEnd())
+      const suffixLines = wrapTextWithAnsi(block.slice(offset), width).map(line => line.trimEnd())
+      if (!sameLines([...prefixLines, ...suffixLines], whole)) continue
+      this.freezeChunk(block.slice(0, offset), { continues: true })
+      this.frozenLength = cut
+      this.livePrefix = ''
+      const suffix = block.slice(offset)
+      this.liveText = suffix
+      this.live.setText(suffix)
+      this.lines = undefined
+      return
     }
-    if (cut <= 0) cut = this.text.length
-    if (cut > this.frozenLength && cut < this.text.length && cut > 0) {
-      const previous = this.text.charCodeAt(cut - 1)
-      if (previous >= 0xd800 && previous <= 0xdbff) cut -= 1
-    }
-    if (cut <= this.frozenLength) return
-    const prefix = this.livePrefix
-    const source = prefix + this.text.slice(this.frozenLength, cut)
-    this.freezeChunk(source, { ...(prefix === '' ? {} : { trimFirst: true }), continues: true })
-    this.frozenLength = cut
-    this.livePrefix = ''
   }
 
   /**
@@ -297,11 +340,16 @@ export class StreamMarkdown implements Component {
    * definition disables splitting for the rest of the document.
    */
   private scanBlocks(): void {
-    const complete = this.text.lastIndexOf('\n') + 1
     let index = this.scan.scanned
-    while (index < complete) {
-      const end = this.text.indexOf('\n', index) + 1
-      const line = this.text.slice(index, Math.max(index, end - 1))
+    let cursor = Math.max(index, this.scan.probed)
+    for (;;) {
+      const newline = this.text.indexOf('\n', cursor)
+      if (newline === -1) {
+        this.scan.probed = this.text.length
+        break
+      }
+      const end = newline + 1
+      const line = this.text.slice(index, newline)
       const trimmed = line.trimStart()
       let spaces = 0
       while (spaces < line.length && line[spaces] === ' ') spaces += 1
@@ -342,7 +390,9 @@ export class StreamMarkdown implements Component {
         }
       }
       index = end
+      cursor = end
+      this.scan.probed = end
     }
-    this.scan.scanned = complete
+    this.scan.scanned = index
   }
 }

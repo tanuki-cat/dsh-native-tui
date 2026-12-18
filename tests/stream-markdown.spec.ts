@@ -201,4 +201,30 @@ describe('StreamMarkdown', () => {
       spy.mockRestore()
     }
   })
+
+  it('keeps exact Markdown output while long list, table and rich paragraph blocks stream past 4096', () => {
+    const cases: readonly (readonly [string, string])[] = [
+      ['list', Array.from({ length: 300 }, (_, index) => '- item ' + String(index) + ' ' + prose.slice(0, 40)).join('\n')],
+      ['table', '| a | b |\n|---|---|\n' + Array.from({ length: 500 }, (_, index) => '| ' + String(index) + ' | value ' + String(index) + ' |').join('\n')],
+      ['rich paragraph', '**' + prose.repeat(50) + '** end'],
+    ]
+    for (const [name, text] of cases) {
+      const stream = new StreamMarkdown('', theme)
+      for (let end = 10; end <= 4000; end += 10) stream.setText(text.slice(0, end))
+      for (let end = 4010; end <= Math.min(text.length, 5200); end += 10) {
+        stream.setText(text.slice(0, end))
+        expect(stream.render(80), name + ' at ' + String(end)).toEqual(new Markdown(text.slice(0, end), 0, 0, theme).render(80))
+      }
+    }
+  })
+
+  it('re-renders a width-validated long paragraph after a resize', () => {
+    const text = prose.repeat(100)
+    const stream = new StreamMarkdown(text, theme)
+    expectSameAsMarkdown(stream, text, 80)
+    expect(stream.render(40)).toEqual(new Markdown(text, 0, 0, theme).render(40))
+    const grown = text + prose
+    stream.setText(grown)
+    expectSameAsMarkdown(stream, grown, 40)
+  })
 })

@@ -42,7 +42,7 @@ interface ModelBudget {
 }
 
 interface ModelInfoReader {
-  resolveModelInfo(provider: string, model: string): Promise<{
+  resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<{
     readonly context?: { readonly contextWindow?: number }
     readonly defaultMaxTokens?: number
   }>
@@ -50,10 +50,14 @@ interface ModelInfoReader {
 
 const routeKey = (route: ModelRoute): string => JSON.stringify([route.provider, route.model])
 
+/** Ceiling for one model-info lookup so a silent adapter cannot lock a route forever. */
+const MODEL_INFO_TIMEOUT_MS = 15_000
+
 /** Adapter fallbacks keyed by route, so a pending model selection cannot price the old header. */
 export class ContextModelBudgets {
   private readonly budgets = new Map<string, ModelBudget>()
   private readonly requests = new Map<string, object>()
+  private readonly controllers = new Set<AbortController>()
 
   get(route: ModelRoute | undefined): ModelBudget | undefined {
     return route === undefined ? undefined : this.budgets.get(routeKey(route))
@@ -71,14 +75,27 @@ export class ContextModelBudgets {
     if (!force && (this.budgets.has(key) || this.requests.has(key))) return
     const ticket = {}
     this.requests.set(key, ticket)
+    const controller = new AbortController()
+    this.controllers.add(controller)
+    const timer = setTimeout(() => controller.abort(new Error('model info request timed out')), MODEL_INFO_TIMEOUT_MS)
+    timer.unref?.()
     try {
-      const info = await llm.resolveModelInfo(route.provider, route.model)
+      const info = await llm.resolveModelInfo(route.provider, route.model, controller.signal)
       if (this.requests.get(key) === ticket) this.remember(route, info.context?.contextWindow, info.defaultMaxTokens)
     } catch {
       // The last known capacity still describes this route while the catalogue is unavailable.
     } finally {
+      clearTimeout(timer)
+      this.controllers.delete(controller)
       if (this.requests.get(key) === ticket) this.requests.delete(key)
     }
+  }
+
+  /** Cancel in-flight lookups when the Session (and this budget set) goes away. */
+  dispose(): void {
+    for (const controller of this.controllers) controller.abort(new Error('model budget disposed'))
+    this.controllers.clear()
+    this.requests.clear()
   }
 }
 

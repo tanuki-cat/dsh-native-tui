@@ -168,8 +168,15 @@ export async function providerCommand(ctx: CommandContext, args: string): Promis
     ], 'Enter selects · Esc cancels', ctx.signal)
     if (confirmed !== 'yes')
       return
+    const latest = settings.describe({ redactSecrets: true }).find(row => row.ns === 'llm-pi-ai')
+    const latestProviders = latest?.value.providers
+    if (latest === undefined || latestProviders === null || typeof latestProviders !== 'object'
+      || Array.isArray(latestProviders) || !Object.hasOwn(latestProviders, route)) {
+      ctx.notice('warning', 'Provider route "' + route + '" changed while the confirmation was open; run /provider remove again.')
+      return
+    }
     try {
-      await settings.mutate('llm-pi-ai', [{ op: 'unset', path: ['providers', route] }], descriptor.revision)
+      await settings.mutate('llm-pi-ai', [{ op: 'unset', path: ['providers', route] }], latest.revision)
       ctx.notice('info', 'Removed provider route: ' + route)
     }
     catch (error) {
@@ -625,7 +632,17 @@ async function addProvider(ctx: CommandContext, state: WizardState): Promise<voi
         }
       }
     }
-    const isNewRoute = !Object.hasOwn(providerRecord, route)
+    const readSnapshot = (): { record: Record<string, unknown>; revision: number } => {
+      const row = settings.describe({ redactSecrets: true }).find(candidate => candidate.ns === 'llm-pi-ai')
+      const providers = row?.value.providers
+      return {
+        record: providers !== null && typeof providers === 'object' && !Array.isArray(providers)
+          ? providers as Record<string, unknown> : {},
+        revision: row?.revision ?? state.revision,
+      }
+    }
+    let snapshot = readSnapshot()
+    const isNewRoute = !Object.hasOwn(snapshot.record, route)
     let ops: SettingsPathOp[]
     let keyReference = (provider as { apiKeyEnv?: string }).apiKeyEnv ?? nativeEnv
     if (isNewRoute) {
@@ -638,6 +655,11 @@ async function addProvider(ctx: CommandContext, state: WizardState): Promise<voi
       ], 'Enter selects · Esc cancels', ctx.signal)
       if (confirmed !== 'yes')
         return
+      snapshot = readSnapshot()
+      if (!Object.hasOwn(snapshot.record, route)) {
+        ctx.notice('warning', 'Provider settings changed while this wizard was open; run the command again.')
+        return
+      }
       // Replace the credential reference only: restating the route object would
       // silently drop its models, modelOverrides, and any other field.
       ops = env === undefined
@@ -653,8 +675,13 @@ async function addProvider(ctx: CommandContext, state: WizardState): Promise<voi
       ], 'Enter selects · Esc cancels', ctx.signal)
       if (confirmed === undefined || confirmed === 'cancel')
         return
+      snapshot = readSnapshot()
+      if (!Object.hasOwn(snapshot.record, route)) {
+        ctx.notice('warning', 'Provider settings changed while this wizard was open; run the command again.')
+        return
+      }
       if (confirmed === 'merge') {
-        const existing = providerRecord[route]
+        const existing = snapshot.record[route]
         const merged = mergeProviderModel(existing, provider)
         // Write only the fields this wizard owns. The existing route came from a
         // redacted describe() view, so restating it would overwrite secret
@@ -671,12 +698,9 @@ async function addProvider(ctx: CommandContext, state: WizardState): Promise<voi
         ops = [{ op: 'set', path: ['providers', route], value: provider }]
       }
     }
-    // A long wizard can outlive the revision read at its start; re-read before
-    // writing so another profile change is not reported as a stale-refusal.
-    const latest = settings.describe({ redactSecrets: true }).find(row => row.ns === 'llm-pi-ai')
     try {
       if (reportProviderRow(ctx, llm, route)) return
-      await settings.mutate('llm-pi-ai', ops, latest?.revision ?? state.revision)
+      await settings.mutate('llm-pi-ai', ops, snapshot.revision)
     }
     catch (error) {
       ctx.notice('error', 'Could not save provider: ' + errorMessage(error))

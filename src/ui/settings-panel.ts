@@ -40,7 +40,8 @@ export type SettingsPanelAction = 'save' | 'discard' | 'host' | 'close' | 'cance
 export interface SettingsPanelItem {
   readonly id: string
   readonly label: string
-  readonly description?: string
+  /** Static description, or a getter re-read on every frame while this row is selected. */
+  readonly description?: string | (() => string)
   /** Current value text. */
   readonly value: string
   /** Cycle these values with Enter/Space. */
@@ -53,8 +54,10 @@ export interface SettingsPanelItem {
 export interface SettingsPanelSpec {
   /** Header text; called on every frame so it can report staged edits. */
   readonly title: () => string
-  /** Hint row below the list. */
-  readonly hint: string
+  /** Guidance shown below the title; called on every frame so it can follow the draft state. */
+  readonly guide?: () => string
+  /** Hint row below the list; called on every frame. */
+  readonly hint: string | (() => string)
   readonly items: readonly SettingsPanelItem[]
   /**
    * Apply one list change to the staged state.
@@ -86,10 +89,7 @@ function panelTheme(palette: Palette): SettingsListTheme {
 class SettingsPanel implements Component {
   private readonly list: SettingsList
   private submenuOpen = false
-  /** Rows reserved for one item plus its selected description. */
-  private visibleItems: number
   private readonly preferredItems: number
-  private fittedRows = -1
   constructor(
     private readonly tui: TUI,
     private readonly spec: SettingsPanelSpec,
@@ -97,31 +97,51 @@ class SettingsPanel implements Component {
     private readonly onChange: (id: string, value: string) => void,
     private readonly onCancel: () => void,
   ) {
-    this.preferredItems = Math.min(11, Math.max(3, spec.items.length))
-    this.visibleItems = this.preferredItems
+    this.preferredItems = Math.min(20, Math.max(1, spec.items.length))
     this.list = new SettingsList(
-      spec.items.map(item => ({
-        id: item.id,
-        label: item.label,
-        ...(item.description === undefined ? {} : { description: item.description }),
-        currentValue: item.value,
-        ...(item.values === undefined ? {} : { values: [...item.values] }),
-        ...(item.submenu === undefined ? {} : {
-          submenu: (currentValue: string, done: (selectedValue?: string) => void) => {
-            this.submenuOpen = true
-            return item.submenu!(currentValue, value => {
-              this.submenuOpen = false
-              done(value)
-            })
-          },
-        }),
-      })),
-      this.visibleItems,
+      spec.items.map(item => {
+        let description: (() => string) | undefined
+        if (typeof item.description === 'function') description = item.description
+        else if (item.description !== undefined) {
+          const text = item.description
+          description = () => text
+        }
+        const mapped = {
+          id: item.id,
+          label: item.label,
+          currentValue: item.value,
+          ...(item.values === undefined ? {} : { values: [...item.values] }),
+          ...(item.submenu === undefined ? {} : {
+            submenu: (currentValue: string, done: (selectedValue?: string) => void) => {
+              this.submenuOpen = true
+              return item.submenu!(currentValue, value => {
+                this.submenuOpen = false
+                done(value)
+              })
+            },
+          }),
+        }
+        if (description !== undefined) {
+          Object.defineProperty(mapped, 'description', { enumerable: true, get: description })
+        }
+        return mapped
+      }),
+      this.preferredItems,
       panelTheme(palette),
       (id, value) => { onChange(id, value) },
       onCancel,
       { enableSearch: true },
     )
+    // SettingsList owns its search field but exposes no options for its copy.
+    // Fill the empty prompt so the blank top row reads as a filter box.
+    const search = this.list as unknown as { searchInput?: Input }
+    if (search.searchInput !== undefined) {
+      Object.assign(search.searchInput, {
+        prompt: 'search: ',
+        placeholder: 'type to filter settings',
+        placeholderStyle: (text: string) => palette.dim(text),
+      })
+    }
   }
 
   /** Replace one row's value after an owner-side normalization. */
@@ -130,24 +150,20 @@ class SettingsPanel implements Component {
   }
 
   /**
-   * Shrink the list until its rows fit the overlay.
+   * Fit as many rows as the overlay can actually show.
    *
-   * `SettingsList` reserves two rows per item (label and the selected item's
-   * description), and its search input and own hint are part of the body. Only
-   * a resize needs a refit; value edits and filtering keep the current window.
+   * The selected description and the built-in hint vary in height, so start
+   * from the full item count and shrink until the rendered body fits. Keeping
+   * a fixed row cap hid useful settings on tall terminals.
    */
   private fitList(inner: number, available: number): string[] {
-    let rendered = this.list.render(inner)
-    const rows = this.tui.terminal?.rows ?? 30
-    if (this.fittedRows === rows) return rendered
-    this.fittedRows = rows
-    this.visibleItems = Math.max(1, Math.min(this.preferredItems, Math.floor(available / 2)))
     const target = this.list as unknown as { maxVisible: number }
-    target.maxVisible = this.visibleItems
-    rendered = this.list.render(inner)
-    while (rendered.length > available && this.visibleItems > 1) {
-      this.visibleItems -= 1
-      target.maxVisible = this.visibleItems
+    let visible = Math.min(this.preferredItems, this.spec.items.length)
+    target.maxVisible = visible
+    let rendered = this.list.render(inner)
+    while (rendered.length > available && visible > 1) {
+      visible -= 1
+      target.maxVisible = visible
       rendered = this.list.render(inner)
     }
     return rendered
@@ -156,14 +172,18 @@ class SettingsPanel implements Component {
   render(width: number): string[] {
     const inner = Math.max(1, width - 4)
     const title = new Text(this.spec.title(), 0, 0).render(inner)
-    const hint = new Text(this.palette.dim(this.spec.hint), 0, 0).render(inner)
-    // Top/bottom borders, title+blank, and the panel's blank+hint row.
-    const chrome = 2 + title.length + 1 + 1 + hint.length
+    const guide = this.spec.guide?.()
+    const guideRows = guide === undefined || guide === '' ? [] : new Text(this.palette.dim(guide), 0, 0).render(inner)
+    const hintText = typeof this.spec.hint === 'function' ? this.spec.hint() : this.spec.hint
+    const hint = new Text(this.palette.dim(hintText), 0, 0).render(inner)
+    // Top/bottom borders, title+guide, and the panel's blank+hint rows.
+    const chrome = 2 + title.length + guideRows.length + 1 + 1 + hint.length
     const available = Math.max(1, overlayRowLimit(this.tui.terminal?.rows, SETTINGS_OVERLAY_PERCENT) - chrome)
     const rendered = this.submenuOpen ? this.list.render(inner) : this.fitList(inner, available)
     const body = this.submenuOpen ? rendered : selectionRows(rendered, inner, this.palette.autocompleteSelection, '› ')
     return dialogFrame([
       ...title,
+      ...guideRows,
       '',
       ...body,
       '',
@@ -299,6 +319,7 @@ class InputSubmenu implements Component {
     private readonly validate: (value: string) => string | undefined,
     onSubmit: (value: string) => void,
     onCancel: () => void,
+    private readonly details?: string,
   ) {
     this.input = new Input({ prompt: '› ', placeholder })
     if (initialValue !== undefined) {
@@ -321,8 +342,12 @@ class InputSubmenu implements Component {
   }
 
   render(width: number): string[] {
+    const detailRows = this.details === undefined || this.details === ''
+      ? []
+      : new Text(this.palette.dim(this.details), 0, 0).render(width)
     return [
       ...new Text(this.palette.bold(this.title), 0, 0).render(width),
+      ...detailRows,
       '',
       ...this.input.render(width),
       ...(this.error === '' ? [] : ['', ...new Text(this.palette.error(this.error), 0, 0).render(width)]),
@@ -338,6 +363,7 @@ class InputSubmenu implements Component {
 /**
  * Render a titled text input as a SettingsList submenu.
  * @param options - current value, placeholder, hint, and validation.
+ * @param options.details - optional context (default, recents, available ids) above the input.
  * @returns the submenu component.
  */
 export function settingsInputSubmenu(options: {
@@ -345,6 +371,7 @@ export function settingsInputSubmenu(options: {
   readonly title: string
   readonly placeholder: string
   readonly hint: string
+  readonly details?: string
   readonly initialValue?: string
   readonly validate?: (value: string) => string | undefined
   readonly onSubmit: (value: string) => void
@@ -359,5 +386,6 @@ export function settingsInputSubmenu(options: {
     options.validate ?? (() => undefined),
     options.onSubmit,
     options.onCancel,
+    options.details,
   )
 }

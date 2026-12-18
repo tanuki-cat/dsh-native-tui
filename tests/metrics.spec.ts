@@ -107,7 +107,8 @@ describe('session metrics', () => {
         stream: [{ type: 'text-chunks', time0: 1_000, index: 0, dt: [], texts: ['done'], lastTime: 2_500 }],
       },
     } as unknown as SessionEvent
-    const metrics = collectSessionMetrics([event])
+    const start = { type: 'step/start', seq: 0, time: 500, data: { turn: 1, step: 1 } } as unknown as SessionEvent
+    const metrics = collectSessionMetrics([start, event])
     expect(metrics.tokensPerSecond).toBeCloseTo(50)
   })
 

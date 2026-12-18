@@ -13,6 +13,7 @@ import { isAbsolute } from 'node:path'
 import type { ResolvedConfig } from '../../config.js'
 import type { SettingsPathOp } from '../../runtime/settings.js'
 import { settingsValuesEqual } from '../../runtime/settings.js'
+import { sanitizeTerminalText } from '../../runtime/terminal-text.js'
 import { showChoice } from '../dialogs.js'
 import {
   SETTINGS_RESET,
@@ -50,6 +51,8 @@ export interface TuiSetting {
   readonly apply: TuiApply
   readonly kind: TuiKind
   readonly options?: readonly string[]
+  /** Plain-language help for individual choice labels. */
+  readonly optionHelp?: Readonly<Record<string, string>>
   /** Text shown when the effective value is undefined. */
   readonly emptyLabel?: string
   readonly placeholder: string
@@ -78,6 +81,11 @@ export const TUI_SETTINGS: readonly TuiSetting[] = [
     apply: 'live',
     kind: 'choice',
     options: DISPLAY_MODES,
+    optionHelp: {
+      hidden: 'hide reasoning blocks',
+      compact: 'one-line reasoning preview',
+      detailed: 'full reasoning block',
+    },
     placeholder: 'hidden | compact | detailed',
     fallback: descriptor => (descriptor.value.showReasoning === false ? 'hidden' : 'detailed'),
   },
@@ -89,6 +97,11 @@ export const TUI_SETTINGS: readonly TuiSetting[] = [
     apply: 'live',
     kind: 'choice',
     options: DISPLAY_MODES,
+    optionHelp: {
+      hidden: 'hide code-execution cards',
+      compact: 'one-line code-execution summary',
+      detailed: 'arguments and result preview',
+    },
     placeholder: 'hidden | compact | detailed',
     fallback: () => 'detailed',
   },
@@ -135,6 +148,12 @@ export const TUI_SETTINGS: readonly TuiSetting[] = [
     apply: 'restart',
     kind: 'choice',
     options: THEMES,
+    optionHelp: {
+      auto: 'follow the terminal background',
+      dark: 'dark terminal palette',
+      light: 'light terminal palette',
+      plain: 'no ANSI colors or styles',
+    },
     placeholder: 'auto | dark | light | plain',
     fallback: () => 'auto',
   },
@@ -201,9 +220,19 @@ export const TUI_SETTINGS: readonly TuiSetting[] = [
 export type TuiStagedValue = { readonly unset: true } | { readonly unset?: false; readonly value: unknown }
 
 /** Context lines the page adds to the session fields when the Host has data. */
-interface GuidedHints {
+export interface GuidedHints {
   readonly sessions: readonly string[]
   readonly presets: readonly string[]
+}
+
+/** One field's values and provenance, used to build its dynamic description. */
+export interface TuiSettingState {
+  readonly baseline: unknown
+  readonly defaultValue: unknown
+  readonly overridden: boolean
+  readonly staged: TuiStagedValue | undefined
+  /** Whether Thinking display has an explicit value; controls the legacy hint. */
+  readonly thinkingDisplayExplicit: boolean
 }
 
 /** Fetch stored sessions and presets for the guidance hints. */
@@ -220,7 +249,7 @@ async function loadHints(ctx: CommandContext): Promise<GuidedHints> {
         .map(row => row.header)
         .sort((left, right) => right.createdAt - left.createdAt)
         .slice(0, 3)
-        .forEach(row => { sessions.push(row.id) })
+        .forEach(row => { sessions.push(sanitizeTerminalText(row.id)) })
     }
   }
   catch {
@@ -229,7 +258,7 @@ async function loadHints(ctx: CommandContext): Promise<GuidedHints> {
   try {
     const registry = ctx.host.get('agentPresets') as AgentPresetsService | undefined
     if (registry !== undefined) {
-      for (const preset of await registry.list()) presets.push(preset.id)
+      for (const preset of await registry.list()) presets.push(sanitizeTerminalText(preset.id))
     }
   }
   catch {
@@ -242,6 +271,15 @@ async function loadHints(ctx: CommandContext): Promise<GuidedHints> {
 function baselineOf(setting: TuiSetting, descriptor: SettingsDescriptor, config: ResolvedConfig): unknown {
   const value = descriptor.value[setting.key]
   return value === undefined ? setting.fallback(descriptor, config) : value
+}
+
+/** Default value after dropping any user override: the Host base layer, else runtime fallback. */
+function defaultOf(setting: TuiSetting, descriptor: SettingsDescriptor, config: ResolvedConfig): unknown {
+  const base = descriptor.base
+  if (base !== null && typeof base === 'object' && Object.hasOwn(base, setting.key)) {
+    return (base as Record<string, unknown>)[setting.key]
+  }
+  return setting.fallback(descriptor, config)
 }
 
 /** Whether the profile patch carries an explicit value for one field. */
@@ -263,17 +301,45 @@ function initialText(setting: TuiSetting, baseline: unknown): string | undefined
   return String(baseline)
 }
 
+/** Describe where a value came from and what an edit will change. */
+function stateText(setting: TuiSetting, state: TuiSettingState): string {
+  if (state.staged?.unset === true) {
+    return 'Pending reset: ' + formatSetting(setting, state.baseline) + ' → ' + formatSetting(setting, state.defaultValue) + ' (default)'
+  }
+  if (state.staged !== undefined) {
+    return 'Pending change: ' + formatSetting(setting, state.baseline) + ' → ' + formatSetting(setting, state.staged.value)
+  }
+  return state.overridden ? 'Profile override' : 'Using default'
+}
+
 /** One-line guidance for fields whose valid values live in a Host registry. */
-function fieldDescription(setting: TuiSetting, overridden: boolean, hints: GuidedHints): string {
-  const parts = [setting.section + ' · ' + APPLY_LABEL[setting.apply], setting.description]
+export function describeTuiSetting(setting: TuiSetting, state: TuiSettingState, hints: GuidedHints): string {
+  const parts = [setting.section + ' · ' + APPLY_LABEL[setting.apply], stateText(setting, state), setting.description]
+  if (setting.key === 'showReasoning' && state.thinkingDisplayExplicit) {
+    parts.push('Inactive while Thinking display is set.')
+  }
+  if (setting.key === 'thinkingDisplay' && !state.thinkingDisplayExplicit) {
+    parts.push('Falls back to Show reasoning.')
+  }
   if (setting.key === 'sessionId' && hints.sessions.length > 0) {
     parts.push('Recent: ' + hints.sessions.join(', '))
   }
   if (setting.key === 'agentPreset' && hints.presets.length > 0) {
-    parts.push('Available: ' + hints.presets.slice(0, 5).join(', '))
+    parts.push('Available: ' + hints.presets.join(', '))
   }
-  if (overridden) parts.push('Overridden in the profile.')
   return parts.join(' · ')
+}
+
+/** Value shown in the list; the asterisk is explained in the page hint. */
+export function displayTuiSettingValue(setting: TuiSetting, value: unknown, staged: boolean): string {
+  return formatSetting(setting, value) + (staged ? ' *' : '')
+}
+
+/** The orientation line above the list, following the draft state. */
+export function tuiSettingsGuide(count: number): string {
+  return count === 0
+    ? 'Choose a setting and press Enter to edit it. Changes are staged until you choose Save and apply.'
+    : 'Review the staged values below, then choose Save and apply to write them or Discard changes to revert.'
 }
 
 /** Description line for the action rows. */
@@ -281,42 +347,59 @@ function pendingLabel(count: number): string {
   return count === 0 ? 'no pending changes' : String(count) + ' pending change' + (count === 1 ? '' : 's')
 }
 
+/** Stable footer explaining the staged marker and the other settings surface. */
+const SETTINGS_HINT = '* marks a staged edit · Host settings edits all plugin namespaces'
+
 /** Build one field's value submenu. */
-function fieldSubmenu(
+export function fieldSubmenu(
   context: SettingsPanelContext,
   setting: TuiSetting,
-  current: () => unknown,
-  defaultText: string,
+  state: TuiSettingState,
+  hints: GuidedHints,
   done: (value?: string) => void,
 ): ReturnType<NonNullable<SettingsPanelItem['submenu']>> {
-  const value = current()
+  const value = state.staged?.unset === true ? state.defaultValue : state.staged === undefined ? state.baseline : state.staged.value
+  const defaultText = formatSetting(setting, state.defaultValue)
   const options = setting.kind === 'choice'
     ? [...(setting.options ?? [])]
     : setting.kind === 'boolean' ? ['on', 'off'] : undefined
   if (options !== undefined) {
+    const currentText = formatSetting(setting, value)
+    const selected = state.staged?.unset === true ? SETTINGS_RESET : currentText
     return settingsChoiceSubmenu(
       context.palette,
       setting.label,
       [
-        ...options.map(option => ({
-          value: option,
-          label: option,
-          description: option === formatSetting(setting, value) ? 'current · ' + APPLY_LABEL[setting.apply] : 'set · ' + APPLY_LABEL[setting.apply],
-        })),
-        { value: SETTINGS_RESET, label: 'Use default', description: 'Remove the saved override; effective value: ' + defaultText },
+        ...options.map(option => {
+          const details: string[] = []
+          if (option === currentText) details.push('current')
+          const help = setting.optionHelp?.[option]
+          if (help !== undefined) details.push(help)
+          details.push(APPLY_LABEL[setting.apply])
+          return { value: option, label: option, description: details.join(' · ') }
+        }),
+        {
+          value: SETTINGS_RESET,
+          label: 'Use default',
+          description: 'remove this field\'s profile override · default: ' + defaultText,
+        },
       ],
       next => { done(next) },
       () => { done() },
       'Enter selects · Esc back',
-      formatSetting(setting, value),
+      selected,
     )
   }
+  const contextLines = ['Default: ' + defaultText, setting.description]
+  if (setting.key === 'sessionId' && hints.sessions.length > 0) contextLines.push('Recent sessions: ' + hints.sessions.join(', '))
+  if (setting.key === 'agentPreset' && hints.presets.length > 0) contextLines.push('Available presets: ' + hints.presets.join(', '))
   return settingsInputSubmenu({
     palette: context.palette,
     title: setting.label,
     placeholder: setting.placeholder,
+    details: contextLines.join(' · '),
     hint: 'Enter saves · Esc back · empty restores the default · applies ' + APPLY_LABEL[setting.apply],
-    initialValue: initialText(setting, value),
+    initialValue: state.staged?.unset === true ? undefined : initialText(setting, value),
     validate: next => next === '' ? undefined : setting.validate?.(next),
     onSubmit: next => { done(next) },
     onCancel: () => { done() },
@@ -351,9 +434,8 @@ function actionSubmenu(
  * Apply one SettingsList value to the staged draft.
  *
  * The submenus already validated typed input; this function owns the policy
- * that makes a change a real change: resets remove the profile override, and a
- * value equal to the effective default is not staged for a field that has no
- * override.
+ * that makes a change a real change: resets remove the profile override, and
+ * selecting the value a field already has never stages a phantom edit.
  * @returns the text the list should show after the change.
  */
 export function applyTuiSettingInput(
@@ -362,15 +444,16 @@ export function applyTuiSettingInput(
   baseline: unknown,
   overridden: boolean,
   value: string,
+  defaultValue: unknown = baseline,
 ): string {
   const reset = value === SETTINGS_RESET || ((setting.kind === 'text' || setting.kind === 'number') && value === '')
   if (reset) {
     if (overridden) draft.set(setting.key, { unset: true })
     else draft.delete(setting.key)
-    return formatSetting(setting, baseline)
+    return formatSetting(setting, defaultValue)
   }
   const parsed = setting.kind === 'boolean' ? value === 'on' : setting.kind === 'number' ? Number(value) : value
-  if (!overridden && settingsValuesEqual(parsed, baseline)) draft.delete(setting.key)
+  if (settingsValuesEqual(parsed, baseline)) draft.delete(setting.key)
   else draft.set(setting.key, { value: parsed })
   return formatSetting(setting, parsed)
 }
@@ -437,24 +520,33 @@ export async function openTuiSettings(ctx: CommandContext): Promise<void> {
     const stagedValue = (setting: TuiSetting): unknown => {
       const staged = draft.get(setting.key)
       if (staged === undefined) return baseline.get(setting.key)
-      return staged.unset === true ? baseline.get(setting.key) : staged.value
+      return staged.unset === true ? defaultOf(setting, descriptor, ctx.config) : staged.value
     }
+    /** Whether Thinking display has a value, including a staged one. */
+    const thinkingDisplayExplicit = (): boolean => {
+      const staged = draft.get('thinkingDisplay')
+      if (staged === undefined) return descriptor.value.thinkingDisplay !== undefined
+      return staged.unset !== true
+    }
+    /** Everything the row description needs to explain its current state. */
+    const settingState = (setting: TuiSetting): TuiSettingState => ({
+      baseline: baseline.get(setting.key),
+      defaultValue: defaultOf(setting, descriptor, ctx.config),
+      overridden: isOverridden(setting, descriptor),
+      staged: draft.get(setting.key),
+      thinkingDisplayExplicit: thinkingDisplayExplicit(),
+    })
     const action = await showSettingsPanel(ctx.tui, ctx.palette, context => ({
       title: () => 'TUI settings · ' + pendingLabel(draft.size),
-      hint: 'Enter/Space changes a value · type to search · Save and apply writes the profile · Esc closes',
+      guide: () => tuiSettingsGuide(draft.size),
+      hint: SETTINGS_HINT,
       items: [
         ...TUI_SETTINGS.map((setting): SettingsPanelItem => ({
           id: setting.key,
           label: setting.label,
-          description: fieldDescription(setting, isOverridden(setting, descriptor), hints),
-          value: formatSetting(setting, stagedValue(setting)),
-          submenu: (_current, done) => fieldSubmenu(
-            context,
-            setting,
-            () => stagedValue(setting),
-            formatSetting(setting, setting.fallback(descriptor, ctx.config)),
-            done,
-          ),
+          description: () => describeTuiSetting(setting, settingState(setting), hints),
+          value: displayTuiSettingValue(setting, stagedValue(setting), draft.has(setting.key)),
+          submenu: (_current, done) => fieldSubmenu(context, setting, settingState(setting), hints, done),
         })),
         {
           id: '__host__',
@@ -473,7 +565,9 @@ export async function openTuiSettings(ctx: CommandContext): Promise<void> {
         {
           id: '__save__',
           label: 'Save and apply',
-          description: 'Write the staged fields as one revision-guarded profile mutation.',
+          description: () => draft.size === 0
+            ? 'Nothing staged yet. Change a value first, then save it here.'
+            : 'Write the staged fields as one revision-guarded profile mutation.',
           value: '',
           submenu: (_current, done) => actionSubmenu(
             context,
@@ -487,7 +581,9 @@ export async function openTuiSettings(ctx: CommandContext): Promise<void> {
         {
           id: '__discard__',
           label: 'Discard changes',
-          description: 'Drop every staged edit and reload values from the profile.',
+          description: () => draft.size === 0
+            ? 'Nothing to discard yet.'
+            : 'Drop every staged edit and reload values from the profile.',
           value: '',
           submenu: (_current, done) => actionSubmenu(
             context,
@@ -516,7 +612,9 @@ export async function openTuiSettings(ctx: CommandContext): Promise<void> {
       onChange: (id, value) => {
         const setting = TUI_SETTINGS.find(row => row.key === id)
         if (setting === undefined) return undefined
-        return applyTuiSettingInput(draft, setting, baseline.get(setting.key), isOverridden(setting, descriptor), value)
+        const next = applyTuiSettingInput(draft, setting, baseline.get(setting.key), isOverridden(setting, descriptor), value,
+          defaultOf(setting, descriptor, ctx.config))
+        return next + (draft.has(setting.key) ? ' *' : '')
       },
     }), ctx.signal)
     if (action === undefined) return
@@ -553,7 +651,9 @@ export async function openTuiSettings(ctx: CommandContext): Promise<void> {
       }
     }
     if (action === 'discard') {
-      if (draft.size > 0) ctx.notice('info', 'Discarded ' + pendingLabel(draft.size) + '.')
+      ctx.notice('info', draft.size > 0
+        ? 'Discarded ' + pendingLabel(draft.size) + '.'
+        : 'No pending TUI settings changes.')
       draft.clear()
       continue
     }

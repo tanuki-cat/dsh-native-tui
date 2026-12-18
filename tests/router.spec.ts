@@ -281,6 +281,20 @@ describe('command router', () => {
     expect(h.notices).toEqual([])
   })
 
+  it('does not send a /skill prompt after the dispatch is aborted while skills load', async () => {
+    for (const line of ['/skill:commit hi', '/commit hi']) {
+      const h = harness({ skills: [{ name: 'commit', description: 'write a commit', modelInvocable: true }] })
+      const controller = new AbortController()
+      let release: (skills: readonly SkillSuggestion[]) => void = () => {}
+      const loading = new Promise<readonly SkillSuggestion[]>(resolve => { release = resolve })
+      const running = runCommandLine(line, { ...h.deps, signal: controller.signal, skills: () => loading })
+      controller.abort()
+      release([{ name: 'commit', description: 'write a commit', modelInvocable: true }])
+      await running
+      expect(h.prompts, line).toEqual([])
+    }
+  })
+
   it('can explicitly invoke a skill whose name belongs to a local command', async () => {
     const h = harness({ skills: [{ name: 'help', modelInvocable: false }] })
     await runCommandLine('/skill:help instructions', h.deps)

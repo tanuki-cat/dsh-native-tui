@@ -135,7 +135,9 @@ async function dispatchCommandLine(line: string, deps: CommandRouterDeps): Promi
       ctx().notice('warning', 'Usage: /skill:<name> [instructions]')
       return
     }
-    const skill = (await deps.skills()).find(candidate => candidate.name.toLowerCase() === requested)
+    const skills = await deps.skills()
+    if (deps.signal?.aborted === true) return
+    const skill = skills.find(candidate => candidate.name.toLowerCase() === requested)
     if (skill === undefined) {
       ctx().notice('warning', 'No user-invocable skill named "' + requested + '". Use /skill to search.')
       return
@@ -349,6 +351,7 @@ async function dispatchCommandLine(line: string, deps: CommandRouterDeps): Promi
       // A user-invocable skill goes through as a prompt: dsh-tool-skill reads the
       // /name gesture from claimed user messages and injects the skill body.
       const skills = await deps.skills()
+      if (deps.signal?.aborted === true) return
       if (skills.some(skill => skill.name.toLowerCase() === name)) {
         deps.sendPrompt(line)
         return

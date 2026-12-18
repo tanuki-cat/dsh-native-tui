@@ -32,6 +32,10 @@ const strip = text => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
 const write = text => { try { child.stdin.write(text) } catch {} }
 let phase = 0
 let ticks = 0
+let sawGuide = false
+let sawSearchPlaceholder = false
+let sawPendingDescription = false
+let sawStagedMarker = false
 const tick = setInterval(() => {
   const text = strip(out)
   if (phase === 0 && text.includes('● Ready')) {
@@ -39,6 +43,8 @@ const tick = setInterval(() => {
     write('/settings\r')
   }
   else if (phase === 1 && text.includes('TUI settings')) {
+    sawGuide = text.includes('Choose a setting and press Enter to edit it.')
+    sawSearchPlaceholder = text.includes('type to filter settings')
     phase = 2
     write('\r')
   }
@@ -50,6 +56,8 @@ const tick = setInterval(() => {
     setTimeout(() => write('\r'), 550)
   }
   else if (phase === 3 && text.includes('1 pending change')) {
+    sawPendingDescription = text.includes('Pending change: detailed → compact')
+    sawStagedMarker = text.includes('compact *')
     phase = 4
     write('save')
   }
@@ -94,6 +102,10 @@ child.on('exit', (code, signal) => {
   const clean = strip(out)
   console.log('EXIT', code, signal, 'phase', phase)
   console.log('GUIDED_PAGE', clean.includes('TUI settings'))
+  console.log('GUIDE_COPY', sawGuide)
+  console.log('SEARCH_PLACEHOLDER', sawSearchPlaceholder)
+  console.log('PENDING_DESCRIPTION', sawPendingDescription)
+  console.log('STAGED_MARKER', sawStagedMarker)
   console.log('HOST_PAGE', clean.includes('Host settings · namespaces'))
   console.log('HOST_FIELDS', clean.includes('Settings · native-tui'))
   console.log('SAVED_NOTICE', clean.includes('Saved TUI settings'))

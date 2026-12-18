@@ -439,6 +439,10 @@ interface MetricsFoldState {
   decodeMs: number
   /** Event-log decode token totals when the sessionStats projection is not mounted. */
   decodeTokens: number
+  /** Open Host step boundary for the fallback turns/steps/decode fold. */
+  openStep: { turn: number; step: number; firstTokenTime: number | null } | null
+  /** Turn whose step has already been counted, matching the Host projection. */
+  lastTurn: number | null
 }
 
 /** Shadow information one compaction event states about the surface it replaced. */
@@ -499,6 +503,8 @@ function createMetricsFoldState(): MetricsFoldState {
     latestUsageSeq: undefined,
     decodeMs: 0,
     decodeTokens: 0,
+    openStep: null,
+    lastTurn: null,
   }
 }
 
@@ -516,8 +522,22 @@ function foldEvents(state: MetricsFoldState, events: readonly SessionEvent[], ha
   state.hasStats = hasStats
   for (let index = state.processed; index < events.length; index += 1) {
     const event = events[index]!
-    if (!hasStats && event.type === 'turn/start') state.turns += 1
-    if (!hasStats && event.type === 'step/end') state.steps += 1
+    if (!hasStats && event.type === 'step/start') {
+      state.openStep = { turn: event.data.turn, step: event.data.step, firstTokenTime: null }
+    }
+    if (!hasStats && event.type === 'assistant/attempt') {
+      const open = state.openStep
+      if (open !== null && open.turn === event.data.turn && open.step === event.data.step
+        && open.firstTokenTime === null && Array.isArray(event.data.stream)) {
+        open.firstTokenTime = assistantStreamFirstTokenTime(event.data.stream) ?? null
+      }
+    }
+    if (!hasStats && event.type === 'step/end') {
+      state.steps += 1
+      if (state.lastTurn !== event.data.turn) state.turns += 1
+      state.lastTurn = event.data.turn
+      state.openStep = null
+    }
     if ((event.type as string) === 'compaction/summary' || (event.type as string) === 'compaction/prune') {
       // Only shadowed events that were already in the latest provider sample
       // can be subtracted from that sample. A tool result created after the
@@ -545,13 +565,18 @@ function foldEvents(state: MetricsFoldState, events: readonly SessionEvent[], ha
     const usage = usageOf(event)
     if (usage === undefined) continue
     if (!hasStats && event.type === 'assistant/message') {
-      const first = Array.isArray(event.data.stream)
-        ? assistantStreamFirstTokenTime(event.data.stream)
-        : undefined
-      const output = usage.outputTokens
-      if (first !== undefined && typeof output === 'number' && Number.isFinite(output) && output >= 0) {
-        state.decodeMs += Math.max(0, event.time - first)
-        state.decodeTokens += output
+      const open = state.openStep
+      const slot = event.data as { readonly turn?: unknown; readonly step?: unknown }
+      if (open !== null && open.turn === slot.turn && open.step === slot.step) {
+        const first = open.firstTokenTime
+          ?? (Array.isArray(event.data.stream) ? assistantStreamFirstTokenTime(event.data.stream) ?? null : null)
+        const messageUsage = asUsage((event.data as { readonly usage?: unknown }).usage)
+        const output = messageUsage?.outputTokens
+        if (first !== null && typeof output === 'number' && Number.isFinite(output) && output >= 0) {
+          state.decodeMs += Math.max(0, event.time - first)
+          state.decodeTokens += output
+        }
+        state.openStep = null
       }
     }
     const next: UsageBuckets = {

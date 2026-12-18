@@ -602,6 +602,12 @@ async function refreshModels(deps: CodexCommandDeps): Promise<void> {
     deps.notice('info', 'Model settings left unchanged.')
     return
   }
+  const latestProfile = routeProfile(settings)
+  if (latestProfile.kind !== 'present'
+    || JSON.stringify(latestProfile.value?.models) !== JSON.stringify(profile.value?.models)) {
+    deps.notice('warning', 'Model settings changed while the confirmation was open; run /codex models refresh again.')
+    return
+  }
   const namespace = findSettingsNamespace(settings, 'llm-pi-ai')
   if (namespace === undefined) {
     deps.notice('warning', 'The llm-pi-ai settings namespace disappeared before writing.')

@@ -19,6 +19,9 @@ import type { TranscriptBlock } from './transcript.js'
  */
 const TRIM_BATCH = 50
 
+/** Stable marker announcing rows dropped from the front of a saturated window. */
+export const HIDDEN_TRANSCRIPT_NOTICE = '… earlier transcript entries hidden …'
+
 /**
  * Oldest entry any retained row still needs.
  *
@@ -65,7 +68,7 @@ export function trimTranscriptWindow(
   const batched = maxEntries >= TRIM_BATCH
   const hidden = batched && overflow < TRIM_BATCH ? 0 : overflow
   const trimmed: TranscriptBlock[] = []
-  if (hidden > 0) trimmed.push({ kind: 'notice', tone: 'info', text: '… earlier transcript entries hidden …' })
+  if (hidden > 0) trimmed.push({ kind: 'notice', tone: 'info', text: HIDDEN_TRANSCRIPT_NOTICE })
   trimmed.push(...visible.slice(hidden))
   return { blocks: trimmed, retainedFrom: oldestSource(sources, hidden) }
 }

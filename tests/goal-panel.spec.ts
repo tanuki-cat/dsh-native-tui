@@ -29,18 +29,18 @@ describe('fixed goal strip', () => {
   it('shows the objective, phase and round count while idle', () => {
     const strip = new GoalPanel(createPalette('plain'))
     expect(strip.setGoal(goal())).toBe(true)
-    expect(plain(strip.render(100))).toEqual(['• Goal active · 1/256 rounds', '  Ship the migration'])
+    expect(plain(strip.render(100))).toEqual(['• Goal active · 1/256 auto-continuation rounds', '  Ship the migration'])
   })
 
   it('distinguishes disarmed, paused and blocked goals', () => {
     const strip = new GoalPanel(createPalette('plain'))
     strip.setGoal(goal({ activation: 'disarmed' }))
-    expect(plain(strip.render(100))[0]).toBe('• Goal active (disarmed) · 1/256 rounds')
+    expect(plain(strip.render(100))[0]).toBe('• Goal active (disarmed) · 1/256 auto-continuation rounds')
     strip.setGoal(goal({ phase: 'paused' }))
-    expect(plain(strip.render(100))[0]).toBe('• Goal paused · 1/256 rounds')
+    expect(plain(strip.render(100))[0]).toBe('• Goal paused · 1/256 auto-continuation rounds')
     strip.setGoal(goal({ phase: 'blocked', blockedReason: { code: 'needs-input', message: 'Waiting for the API key' } }))
     expect(plain(strip.render(100))).toEqual([
-      '• Goal blocked · 1/256 rounds',
+      '• Goal blocked · 1/256 auto-continuation rounds',
       '  Ship the migration',
       '  Waiting for the API key',
     ])
@@ -86,7 +86,7 @@ describe('fixed goal strip', () => {
     todoStrip.setTodos([{ content: 'Run the tests', status: 'in_progress' }])
     todoStrip.setRunning(true)
     expect(plain([...goalStrip.render(100), ...todoStrip.render(100)])).toEqual([
-      '• Goal active · 3/256 rounds',
+      '• Goal active · 3/256 auto-continuation rounds',
       '  Finish the release',
       '• Todo 0/1 steps',
       '  ● Run the tests',
@@ -94,7 +94,7 @@ describe('fixed goal strip', () => {
     // The turn ends: Todo goes away at once, the durable Goal stays.
     todoStrip.setRunning(false)
     expect(todoStrip.render(100)).toEqual([])
-    expect(plain(goalStrip.render(100))).toEqual(['• Goal active · 3/256 rounds', '  Finish the release'])
+    expect(plain(goalStrip.render(100))).toEqual(['• Goal active · 3/256 auto-continuation rounds', '  Finish the release'])
     // Clearing the Goal leaves a live Todo unchanged.
     todoStrip.setRunning(true)
     goalStrip.setGoal(undefined)

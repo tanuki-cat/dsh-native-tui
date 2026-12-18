@@ -38,7 +38,7 @@ const tick = setInterval(() => {
     phase = 2
     write('header')
   }
-  else if (phase === 2 && text.includes('Header title') && text.includes('(1/')) {
+  else if (phase === 2 && text.includes('Header title') && text.includes('DeepSeek Harness')) {
     phase = 3
     write('\r')
   }

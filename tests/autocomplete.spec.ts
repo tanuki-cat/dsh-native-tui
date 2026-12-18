@@ -59,6 +59,13 @@ describe('TuiAutocompleteProvider', () => {
     ])
   })
 
+  it('keeps every subcommand-bearing local command submittable when typed exactly', async () => {
+    for (const name of ['workspaces', 'schedule', 'plugins', 'settings', 'mcp', 'codebuddy', 'provider']) {
+      const exact = await provider([], [], [], LOCAL_COMMANDS).getSuggestions(['/' + name], 0, name.length + 1, { signal })
+      expect(exact?.items[0]?.value, name).toBe('/' + name)
+    }
+  })
+
   it('lists reasoning map while keeping bare reasoning submittable', async () => {
     const exact = await provider([], [], [], LOCAL_COMMANDS).getSuggestions(['/reasoning'], 0, 10, { signal })
     expect(exact?.prefix).toBe('/reasoning')

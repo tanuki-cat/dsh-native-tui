@@ -1,5 +1,5 @@
 import { constants } from 'node:fs'
-import { open, opendir, stat } from 'node:fs/promises'
+import { lstat, open, opendir, stat } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { sanitizeTerminalText } from './terminal-text.js'
 export { sanitizeTerminalText } from './terminal-text.js'
@@ -141,6 +141,13 @@ async function readBoundedPath(
 ): Promise<Buffer> {
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) throw new Error(label + ' maxBytes must be a positive safe integer')
   if (!noFollow) await refuseNonRegularBeforeOpen(path)
+  // Windows has no O_NOFOLLOW. Validate the directory entry by identity before
+  // the open and compare it with the opened descriptor afterwards; a link or
+  // parent-directory swap in between then fails the inode check instead of
+  // silently reading outside the workspace.
+  const expected = noFollow ? await lstat(path) : undefined
+  if (expected?.isSymbolicLink() === true) throw new Error('is a symbolic link')
+  if (expected !== undefined && !expected.isFile()) throw new Error('not a regular file')
   const flags = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (noFollow ? (constants.O_NOFOLLOW ?? 0) : 0)
   const file = await open(path, flags).catch((error: NodeJS.ErrnoException) => {
     if (noFollow && error.code === 'ELOOP') throw new Error('is a symbolic link')
@@ -149,6 +156,9 @@ async function readBoundedPath(
   try {
     const info = await file.stat()
     if (!info.isFile()) throw new Error('not a regular file')
+    if (expected !== undefined && (info.dev !== expected.dev || info.ino !== expected.ino)) {
+      throw new Error('file identity changed while opening')
+    }
     if (info.size > maxBytes) {
       throw new Error(label + ' is ' + String(info.size) + ' bytes; ' + limitName + ' is ' + String(maxBytes))
     }

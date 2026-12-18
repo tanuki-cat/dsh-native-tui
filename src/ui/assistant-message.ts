@@ -31,18 +31,6 @@ const CONTROL_BYTE = /[\u001B\u0080-\u009F]/u
 /** Display columns one compact thinking preview may occupy. */
 const COMPACT_THINKING_COLUMNS = 240
 
-/**
- * Whether appending a chunk can reuse the already sanitized prefix.
- *
- * Sanitizing a slice cannot see a terminal sequence whose introducer is in the
- * settled prefix, so the prefix must be plain text. Tracking `hasControl`
- * incrementally per appended chunk keeps normal streaming O(n) while still
- * catching arbitrarily long OSC 8 bodies or URIs.
- */
-function canIncrementallySanitize(previous: PartComponent, next: string): boolean {
-  return !previous.hasControl && !previous.display.endsWith('\r') && next.startsWith(previous.display)
-}
-
 /** One message keeps its completed parts and only updates the streaming leaf. */
 export class AssistantMessage extends Container {
   private parts: PartComponent[] = []
@@ -60,7 +48,7 @@ export class AssistantMessage extends Container {
       ...(block.reasoning === undefined ? [] : [{ type: 'reasoning' as const, text: block.reasoning }]),
       { type: 'text' as const, text: block.text },
     ]
-    const visible: Array<Pick<PartComponent, 'type' | 'text' | 'raw' | 'display' | 'hasControl' | 'live'>> = []
+    const visible: Array<Pick<PartComponent, 'type' | 'text' | 'raw' | 'display' | 'hasControl' | 'live'> & { readonly appended?: string }> = []
     for (const part of content) {
       // A signature-only block has nothing to show; it must not add a card.
       const display = part.type === 'reasoning' ? reasoningText(part.text) : part.text
@@ -71,23 +59,35 @@ export class AssistantMessage extends Container {
       const delta = extendsPrefix ? display.slice(before.display.length) : display
       const hasControl = extendsPrefix ? before.hasControl || CONTROL_BYTE.test(delta) : CONTROL_BYTE.test(display)
       let text: string
+      let appended: string | undefined
       if (before?.type === part.type && before.raw === part.text && before.live === live) {
         text = before.text
       } else if (part.type === 'text' || mode !== 'compact') {
-        text = before?.type === part.type && before.live === live && canIncrementallySanitize(before, display)
-          ? before.text + sanitizeTerminalText(delta)
-          : sanitizeTerminalText(display)
+        // Sanitizing a slice cannot see a terminal sequence whose introducer is
+        // in the settled prefix, so the prefix must be plain text. Tracking
+        // hasControl per chunk keeps normal streaming linear while still
+        // catching arbitrarily long OSC 8 bodies or URIs.
+        if (before?.type === part.type && before.live === live && extendsPrefix
+          && !before.hasControl && !before.display.endsWith('\r')) {
+          appended = sanitizeTerminalText(delta)
+          text = before.text + appended
+        }
+        else text = sanitizeTerminalText(display)
       } else {
         // The compact row is one line: bound it by display columns, not by a
         // grapheme count that lets wide CJK clusters span several rows.
         text = 'thinking · ' + clipTextToWidth(sanitizeTerminalText(reasoningPreview(display, block.live)), COMPACT_THINKING_COLUMNS)
       }
-      visible.push({ type: part.type, text, raw: part.text, display, hasControl, live })
+      visible.push({ type: part.type, text, raw: part.text, display, hasControl, live,
+        ...(appended === undefined ? {} : { appended }) })
     }
     const next = visible.map((part, index): PartComponent => {
       const before = this.parts[index]
       if (before?.type === part.type) {
-        if (before.text !== part.text) before.body.setText(part.text)
+        if (before.text !== part.text) {
+          if (part.appended !== undefined && before.body instanceof StreamMarkdown) before.body.append(part.appended)
+          else before.body.setText(part.text)
+        }
         return before.text === part.text && before.raw === part.raw && before.live === part.live
           ? before
           : { ...before, ...part }

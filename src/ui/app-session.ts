@@ -93,6 +93,7 @@ export async function handOverSession<T>(handover: SessionHandover<T>): Promise<
     if (handover.closedByOpener === true) detach()
     opened = await handover.open()
     if (opened === previous) {
+      if (handover.aborted?.() === true) return abortedResult()
       attach()
       return { status: 'same', session: opened }
     }
@@ -106,6 +107,7 @@ export async function handOverSession<T>(handover: SessionHandover<T>): Promise<
       catch (error) {
         // The Host could not release the old Agent, so it still owns the
         // screen; re-bind it instead of leaving the terminal orphaned.
+        if (handover.aborted?.() === true) return abortedResult()
         attach()
         return failedResult(error, true)
       }
@@ -118,6 +120,7 @@ export async function handOverSession<T>(handover: SessionHandover<T>): Promise<
   catch (error) {
     // `open` failed. The outgoing Session keeps ownership unless this handover
     // already released it (or the opener actually disposed it during a restart).
+    if (handover.aborted?.() === true) return abortedResult()
     const closed = hasClosedPrevious()
     if (!closed) attach()
     return failedResult(error, !closed)

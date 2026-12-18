@@ -94,7 +94,7 @@ export class GoalPanel implements Component {
     const goal = this.goal
     if (goal === undefined || goal.phase === 'complete') return []
     const phase = goal.phase === 'active' && goal.activation === 'disarmed' ? 'active (disarmed)' : goal.phase
-    const heading = activityHeading('Goal ' + phase, this.palette, ' · ' + String(goal.roundsStarted) + '/' + String(goal.maxGoalRounds) + ' rounds', goal.phase === 'blocked')
+    const heading = activityHeading('Goal ' + phase, this.palette, ' · ' + String(goal.roundsStarted) + '/' + String(goal.maxGoalRounds) + ' auto-continuation rounds', goal.phase === 'blocked')
     const rows = [heading, '  ' + this.palette.bold(toolLabel(goal.objective, OBJECTIVE_CHARS))]
     if (goal.phase === 'blocked' && goal.blockedReason !== undefined) {
       rows.push('  ' + this.palette.warning(toolLabel(goal.blockedReason.message, OBJECTIVE_CHARS)))

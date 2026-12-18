@@ -73,6 +73,9 @@ export class FullscreenDock implements Component {
   /** First visible content row in the combined Goal+Todo list. */
   get scrollOffset(): number { return this.offset }
 
+  /** Forget the scroll position when the Session (and its dock content) changes. */
+  reset(): void { this.offset = 0 }
+
   /** Whether the last render had more rows than the dock budget. */
   get hasOverflow(): boolean { return this.lineCount > this.budget }
 

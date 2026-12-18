@@ -102,10 +102,10 @@ try {
   await waitFor(() => goalLineFrom(mark, 'active'), 'active goal strip after /goal')
   const active = frameForFrom(mark, 'active')
   assert.ok(active.lines.some(line => line.includes('Finish the goal probe objective')), 'active strip shows the objective')
-  assert.ok(active.lines.some(line => line.includes('0/1 rounds')), 'active strip shows the round budget')
+  assert.ok(active.lines.some(line => line.includes('0/1 auto-continuation rounds')), 'active strip labels the automatic continuation round budget')
   await waitFor(() => goalLineFrom(mark, 'blocked'), 'blocked goal after exhausting its round')
   const blocked = frameForFrom(mark, 'blocked')
-  assert.ok(blocked.lines.some(line => line.includes('1/1 rounds')), 'blocked strip shows exhausted rounds')
+  assert.ok(blocked.lines.some(line => line.includes('1/1 auto-continuation rounds')), 'blocked strip shows exhausted automatic continuation rounds')
   assert.ok(blocked.lines.some(line => line.includes('Goal reached its configured limit of 1 rounds.')), 'blocked strip shows the blocker message')
   assert.equal(chatRequests, 1, 'the goal round used the mock model exactly once')
 
