@@ -152,9 +152,8 @@ async function run(home, preset, resume, fixture = {}) {
         .find(line => /^\d{4}-\d{2}-\d{2},[^,]+,,Web,[^,]+$/u.test(line))
       assert(reminderLine, 'chat preset must send the latest-reminder date/language line')
       const toolNames = modelCalls[0].tools?.map(tool => tool.function?.name) ?? []
-      for (const name of ['read', 'read_image', 'write', 'edit', 'apply_patch', 'bash', 'pwsh', 'run_code', 'subagent', 'subagent_fork']) {
-        assert(!toolNames.includes(name), 'chat preset must not expose file or shell tool ' + name)
-      }
+      assert(toolNames.length > 0 && toolNames.every(name => name === 'web_search' || name === 'web_fetch'), 'chat preset must expose only web tools: ' + JSON.stringify(toolNames))
+      assert(!messageTexts.some(content => content.includes('Current working directory:')), 'chat preset must omit the working directory context')
     }
     if (preset === 'standard' || preset === 'cordis') {
       const names = modelCalls[0].tools.map(tool => tool.function.name)

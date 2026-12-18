@@ -12,6 +12,7 @@ Session、模型、工具、审批、压缩、MCP、插件都由 Host 提供，�
 > 0.2.3-alpha.3 升级与移植：[实施方案](docs/design-task-upgrade-dsh-0-2-3-alpha-3.md)
 > 0.2.3-alpha.4 升级与移植：[实施方案](docs/design-task-upgrade-dsh-0-2-3-alpha-4.md)
 > 0.3.0-rc.2 升级与移植：[实施方案](docs/design-task-upgrade-dsh-0-3-0-rc-2.md)
+> 0.3.0-rc.4 升级：[升级方案](docs/design-task-upgrade-dsh-0-3-0-rc-4.md)
 > 0.3.0-rc.2 后续功能迁移（官方登录、会话标题、内置 CUA）：[实施方案](docs/design-task-feature-account-title-cua.md)
 > 0.3.0-rc.2 后续功能迁移（Goal 状态条、会话分支 `/fork`）：[实施方案](docs/design-task-feature-goal-strip-and-session-fork.md)
 
@@ -21,7 +22,7 @@ Session、模型、工具、审批、压缩、MCP、插件都由 Host 提供，�
 
 - Node `^24.22.3 || >=26.13.1`
 - pnpm（仓库使用 `pnpm-lock.yaml`，不要用 npm / yarn）
-- `dsh` 0.3.0-rc.2
+- `dsh` 0.3.0-rc.4
 
 ### 安装
 
@@ -625,7 +626,7 @@ node scripts/bench-stream-paint.mjs --legacy-box
 ~~~sh
 pnpm build
 pnpm pack --pack-destination .tmp
-DSH_HOME=/tmp/dsh-native-tui-approval-home dsh plugin --profile tui add .tmp/dsh-native-tui-0.3.0-rc.2.tgz
+DSH_HOME=/tmp/dsh-native-tui-approval-home dsh plugin --profile tui add .tmp/dsh-native-tui-0.3.0-rc.4.tgz
 DSH_HOME=/tmp/dsh-native-tui-approval-home node scripts/fake-tty-approval.mjs
 ~~~
 
@@ -725,7 +726,10 @@ npm 路径预留在 `publish-npm` job，默认跳过：需要仓库变量 `NPM_P
 
 ## 兼容性
 
-- DSH 依赖统一为 `0.3.0-rc.2`，Cordis 为 `4.2.0`，Schemastery 为 `3.20.0`。升级前备份旧版本的 profile 与会话数据；回退时依赖、锁文件、profile 与数据同批回退。0.3.0-rc.2 新增的 `origin: rewind` V4 会话头部会被 `0.2.3-alpha.4` 核心拒绝；更早 alpha.3 写入的 SQLite store（事件行化）与带 `origin: side` 的会话头部仍按历史限制无法被 alpha.2 读取。
+- DSH 依赖统一为 `0.3.0-rc.4`，Cordis 为 `4.2.1`，Schemastery 为 `3.20.1`。升级前备份旧版本的 profile 与会话数据；回退时依赖、锁文件、profile 与数据同批回退。0.3.0-rc.2 新增的 `origin: rewind` V4 会话头部会被 `0.2.3-alpha.4` 核心拒绝；更早 alpha.3 写入的 SQLite store（事件行化）与带 `origin: side` 的会话头部仍按历史限制无法被 alpha.2 读取。
+- 0.3.0-rc.3/rc.4 的 chat 预设只保留 `web_search` / `web_fetch` 并省略工作目录提示；本仓库的 chat 预设副本已同步 `optional-working-directory-context`（`required: false`）与 `tool-registry-native.allow`。改用其他工具请选 standard 预设。
+- 0.3.0-rc.3 起 CUA 平台 provider 的 `approvalTimeoutMs` 默认 30000 且 `offerSkill` 默认 `true`。TUI 仅在当前 Session 的阻塞问答中看见 `request.timeout`，收到后立即调用 `userQuestions.holdTimeout` 将其视为 attended，仍无限等待；若要自动拒绝，可在 `cua-macos` / `cua-windows` 的 config 改 `approvalTimeoutMs`。默认会在 skill 目录提供内置 `computer-use` skill；设 `offerSkill: false` 可关闭。
+- 0.3.0-rc.4 的 Bash 执行端允许省略 `description`；Windows CUA 按键释放、UWP 窗口识别、macOS 截屏指针修复与 app-cast/CUA 动画等 Web 侧改进随 Host 升级获得，TUI 不移植对应客户端界面。
 - 0.3.0-rc.2 将执行环境统一为执行主机：`environment` → `host`、`ENVIRONMENT_*` → `HOST_*`，删除 `dsh-environment*` 与 `dsh-cua-bundle`；本 bundle 只挂 `@deepseek-ai/dsh-base` 与 `dsh-native-tui`，不引用被删包。base 新增的 `working-directory-context` 行自动提供当前工作目录上下文，旧 `working-directory` 行仍保留；旧日志里的 `workspace-root/change.environment` 由核心按本地主机读取，TUI 只依赖 `cwd`。自定义 profile 的 `agent-loop.agents:` 声明式配置只警告并被忽略，客户端/插件需通过 `ctx.agents.create/resume` 创建或恢复 Agent。
 - 0.3.0-rc.2 的投影读取使用 `sessionProjections.getProjections()`；投影单元抛错时停在已接受前缀并标记 `meta.*.error`，TUI 会过滤失败键（上下文、统计或待办退化为未知/隐藏），不会把陈旧前缀展示为当前状态。权限问答直接消费新的 `remember` 契约，`agent-preset-registry` 通过覆盖 base 的禁用行启用，避免重复行导致 `selectedDefault` 无法保存。
 - 后续迁移把 `/login` 的 DeepSeek 官方登录接到 `deepseekAccount`：`mcp-oauth-webserver` 默认启用（仍只绑定 `127.0.0.1` 随机端口），自定义 profile 显式 `disabled: true` 时登录会提示启用；账号登录、浏览器回调与登出均不打印凭据。

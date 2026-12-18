@@ -13,6 +13,7 @@ import { sameRoute } from '../runtime/compaction-policy.js'
 import { createGitBranchReader } from '../runtime/git-branch.js'
 import { currentWorkingDirectory } from '../runtime/working-directory.js'
 import { showApproval, showQuestionBatch } from './dialogs.js'
+import { holdQuestionTimeout } from './question-timeout.js'
 import { approvalArguments, approvalReceipt } from './approval-preview.js'
 import type { PendingAttachment } from '../runtime/attachments.js'
 import { TuiAutocompleteProvider, type SessionReferenceService, type SkillSuggestion } from './autocomplete.js'
@@ -476,6 +477,11 @@ export async function startTerminalApp(
       }),
       agent.ctx.on('user-questions/request', async (request, next) => {
         if (request.agent !== agent) return next()
+        if (request.timeout !== undefined) {
+          holdQuestionTimeout(host.userQuestions, agent, request.timeout, reason => {
+            debug('user-questions: timeout was not held: ' + reason)
+          })
+        }
         const kind = request.questions.some(question => question.intent?.kind === 'approval') ? 'permission' : 'question'
         const close = trackBlockingDialog(kind)
         try {

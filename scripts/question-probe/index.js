@@ -40,11 +40,15 @@ function rememberedQuestion() {
 export function apply(ctx) {
   ctx.on('tools/pre-execute', async (exec, next) => {
     if (exec.name !== 'bash') return next()
-    const question = process.env.QUESTION_PROBE_KIND === 'remember'
+    const kind = process.env.QUESTION_PROBE_KIND
+    const question = kind === 'remember'
       ? rememberedQuestion()
       : { id: 'pick', question: 'Pick one', options: [{ label: 'A' }, { label: 'B' }] }
+    const timeoutMs = Number(process.env.QUESTION_PROBE_TIMEOUT_MS ?? '1200')
     try {
-      const answer = await ctx.userQuestions.ask({ agent: exec.agent, signal: exec.signal, questions: [question] })
+      const answer = await ctx.userQuestions.ask({
+        agent: exec.agent, signal: exec.signal, questions: [question], ...(kind === 'timeout' ? { timeoutMs } : {}),
+      })
       log({ type: 'answer', answer })
     } catch (error) {
       log({ type: 'error', error: { name: error?.name, code: error?.code, message: error?.message } })
