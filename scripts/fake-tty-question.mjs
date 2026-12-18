@@ -92,10 +92,10 @@ const baseEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([key
   MOCK_API_KEY: 'dummy', DSH_PERMISSION_MODE: 'danger-full-access', TERM: 'xterm-256color', COLORTERM: 'truecolor',
   FAKE_TTY_COLUMNS: '120', FAKE_TTY_ROWS: '42', ...(process.env.DSH_CLI_ENTRY ? { DSH_CLI_ENTRY: process.env.DSH_CLI_ENTRY } : {}) }
 
-async function runCase(label, { kind, keys, expected }) {
+async function runCase(label, { kind, keys, expected, afterOverlay }) {
   const log = join(root, label + '.jsonl')
   const child = spawn(process.execPath, [join(repo, 'scripts', 'fake-tty-entry.mjs'), '--profile', 'tui'], {
-    cwd: workspace, env: { ...baseEnv, QUESTION_PROBE_KIND: kind, QUESTION_PROBE_LOG: log }, stdio: ['pipe', 'pipe', 'pipe'],
+    cwd: workspace, env: { ...baseEnv, QUESTION_PROBE_KIND: kind, QUESTION_PROBE_LOG: log, QUESTION_PROBE_TIMEOUT_MS: '1200' }, stdio: ['pipe', 'pipe', 'pipe'],
   })
   let out = '', err = ''
   child.stdout.on('data', chunk => { out += chunk })
@@ -114,6 +114,7 @@ async function runCase(label, { kind, keys, expected }) {
     child.stdin.write('run the question probe\r')
     await waitUntil(() => clean(out).includes(kind === 'remember' ? 'Remember my choice for this app' : 'Pick one'), 'question overlay')
     sawOverlay = true
+    if (afterOverlay !== undefined) await afterOverlay()
     for (const key of keys) {
       child.stdin.write(key)
       await new Promise(resolve => setTimeout(resolve, key === 'r' ? 180 : 220))
@@ -148,7 +149,11 @@ try {
   await runCase('checked-allow', { kind: 'remember', keys: ['r', '\x1b[B', '\r'], expected: { 'type': 'answer', 'answer.answers.0.selected.0': 'Always allow' } })
   await runCase('checked-reject', { kind: 'remember', keys: ['r', '\r'], expected: { 'type': 'answer', 'answer.answers.0.selected.0': 'Always deny' } })
   await runCase('toggle-cancel', { kind: 'remember', keys: ['r', '\x1b'], expected: { 'type': 'error', 'error.code': 'ASK_ABORTED' } })
-  console.log('OK question and remember approval verified')
+  await runCase('timeout-held', {
+    kind: 'timeout', keys: ['\r'], expected: { 'type': 'answer', 'answer.answers.0.selected.0': 'A' },
+    afterOverlay: async () => { await new Promise(resolve => setTimeout(resolve, 1700)) },
+  })
+  console.log('OK question, timeout hold and remember approval verified')
 } catch (error) {
   failed = 1
   console.error(error instanceof Error ? error.message : String(error))

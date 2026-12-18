@@ -664,3 +664,11 @@ docs/design-task-feature-dsh-native-tui-host-native.md
 - 修正暂存判定：重选当前 baseline（包括已有 override）不再产生幽灵 pending；reset 后重新打开子菜单保持选中 `Use default`，文本输入清空重填。Host 提供的 session / preset 提示经 `sanitizeTerminalText` 净化。
 - 验证：`pnpm check` 通过（155 个测试文件 / 2,320 项测试，typecheck、build）；`node scripts/fake-tty-settings-guided.mjs` PASS（GUIDE_COPY / SEARCH_PLACEHOLDER / PENDING_DESCRIPTION / STAGED_MARKER 均为 true）；`node scripts/fake-tty-settings-title.mjs` PASS（SAVED_NOTICE / HEADER_LIVE / PATCH_TITLE 通过，移除旧滚动指示依赖）。
 - 方案与验收：[Settings 引导页体验优化](design-task-optimize-settings-guidance.md)。
+
+## 2026-12-18 · 升级 DSH 0.3.0-rc.4
+
+- 版本与依赖：TUI 与全部 `@deepseek-ai/dsh-*` 升到 `0.3.0-rc.4`，Cordis `4.2.1`、Schemastery `3.20.1`；`pnpm-workspace.yaml` 的 release-age 排除项与 `pnpm-lock.yaml` 同批更新。
+- 迁移：`presets/chat.patch.yml` 按上游 rc.4 补 `optional-working-directory-context`（`required: false`）与 `tool-registry-native.allow: [web_search, web_fetch]`，修复 chat 额外工具泄漏并移除工作目录提示；新增 `src/ui/question-timeout.ts`，`src/ui/app.ts` 的 `user-questions/request` handler 对带 `request.timeout` 的当前 agent 请求立即调用 `userQuestions.holdTimeout`，TUI 视为 attended，保持无限等待；接受默认 `offerSkill: true`（内置 computer-use skill）。
+- 验证（已实际跑）：`pnpm install --frozen-lockfile`、`pnpm check` 通过（156 文件 / 2,324 项测试，typecheck、build）；`registry-install-smoke.mjs` PASS（`@deepseek-ai/dsh@0.3.0-rc.4`，`.tmp/registry-install-MwC0eV`）；`upgrade-core-e2e.mjs` 五预设 PASS（`core=0.3.0-rc.4 tui=0.3.0-rc.4 packed=true`，证据 `/var/folders/zp/qvnwq7f950lgt23nq1ch9r080000gn/T/upgrade-core-FqBO4X`），chat 只允许 web 工具并断言无 cwd 上下文；`fake-tty-question.mjs` 六场景 PASS（新增 `timeout-held`：1.2 秒 timeout、等待 1.7 秒仍能回答）；`fake-tty-cua.mjs` PASS；`--dump-config` 核对 chat 新行与 `ui-cua.enabled: true`；`git diff --check` 通过。
+- 未覆盖：真实桌面系统权限与 CUA 桌面操作沿用既有隔离边界。
+- 方案：[0.3.0-rc.4 升级](design-task-upgrade-dsh-0-3-0-rc-4.md)。
